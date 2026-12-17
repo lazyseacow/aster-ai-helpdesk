@@ -83,3 +83,15 @@ func TestSelectCited(t *testing.T) {
 		t.Fatalf("unknown cited fallback = %+v, want first two hits", unknown)
 	}
 }
+
+func TestValidRetrievalHitsUsesInclusiveThreshold(t *testing.T) {
+	hits := []knowledge.Hit{
+		{FAQ: knowledge.FAQ{ID: "low"}, Score: 0.3999},
+		{FAQ: knowledge.FAQ{ID: "edge"}, Score: 0.40},
+		{FAQ: knowledge.FAQ{ID: "high"}, Score: 0.75},
+	}
+	got := validRetrievalHits(hits, 0.40)
+	if len(got) != 2 || got[0].FAQ.ID != "edge" || got[1].FAQ.ID != "high" {
+		t.Fatalf("validRetrievalHits = %+v, want edge and high", got)
+	}
+}

@@ -263,10 +263,18 @@ func (s *Service) Chat(ctx context.Context, userID, convID, rawContent string) (
 		hits = nil
 	}
 	allRefs := hitsToRefs(hits)
-	validHits := make([]knowledge.Hit, 0, len(hits))
-	for _, h := range hits {
-		if h.Score >= s.retriever.MinScore() {
-			validHits = append(validHits, h)
+	validHits := validRetrievalHits(hits, s.retriever.MinScore())
+	if len(validHits) == 0 && strings.TrimSpace(intentRes.SearchQuery) != content {
+		fallbackStart := time.Now()
+		fallbackHits, fallbackErr := s.retriever.Search(ctx, content, intentRes.Intent, s.retriever.TopK())
+		if fallbackErr != nil {
+			log.Printf("[chat] fallback retrieval failed: %v", fallbackErr)
+		} else if fallbackValid := validRetrievalHits(fallbackHits, s.retriever.MinScore()); len(fallbackValid) > 0 {
+			log.Printf("[chat] rewritten query missed; original message recovered %d hit(s) in %dms", len(fallbackValid), time.Since(fallbackStart).Milliseconds())
+			hits = fallbackHits
+			allRefs = hitsToRefs(hits)
+			validHits = fallbackValid
+			searchDur += time.Since(fallbackStart)
 		}
 	}
 
@@ -522,6 +530,16 @@ func (s *Service) Handoff(ctx context.Context, userID, convID string) (*ChatResu
 
 func (s *Service) hasServiceReply(ctx context.Context, convID string) (bool, error) {
 	return s.repo.HasServiceReply(ctx, convID)
+}
+
+func validRetrievalHits(hits []knowledge.Hit, minScore float64) []knowledge.Hit {
+	out := make([]knowledge.Hit, 0, len(hits))
+	for _, h := range hits {
+		if h.Score >= minScore {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // GetConversationForUser returns full history after an ownership check.
