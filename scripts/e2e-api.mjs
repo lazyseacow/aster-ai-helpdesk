@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Aster 智能客服 — API 端到端验收脚本
- * 用法：node scripts/e2e-api.mjs [baseURL]
+ * 用法：node --env-file=.env scripts/e2e-api.mjs [baseURL]
  * 默认 baseURL: http://127.0.0.1:18088
+ * 需要环境变量 ADMIN_EMAIL / ADMIN_PASSWORD（可用 --env-file 从 .env 读取）
  *
  * 断言语义按 /api/meta 的 llm_mode 自动切换：
  * - demo：内置演示引擎输出确定，内容断言严格比对固定文案；
@@ -10,8 +11,12 @@
  *   （已作答、未转人工、引用命中等），避免文案差异造成误报。
  */
 const BASE = (process.argv[2] || process.env.API_BASE || 'http://127.0.0.1:18088').replace(/\/$/, '');
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@aster.local';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@12345';
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+  console.error('缺少 ADMIN_EMAIL 或 ADMIN_PASSWORD 环境变量；请先设置，或使用 node --env-file=.env scripts/e2e-api.mjs');
+  process.exit(1);
+}
 
 let ENGINE_MODE = '';
 const isDemoEngine = () => ENGINE_MODE.startsWith('demo');

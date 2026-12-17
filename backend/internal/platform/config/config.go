@@ -11,8 +11,8 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// defaultJWTSecret is a development-only fallback. Production must inject a
-// strong random JWT_SECRET; the known placeholder values are rejected below.
+// defaultJWTSecret is a known legacy/example value kept only so production
+// validation can reject it. It is never used as a fallback.
 const defaultJWTSecret = "change-me-in-production-please"
 
 // Config holds every runtime setting of the API service. Values are sourced
@@ -97,10 +97,10 @@ func Load() (*Config, error) {
 		QdrantURL:        strings.TrimRight(env("QDRANT_URL", "http://localhost:6333"), "/"),
 		QdrantAPIKey:     env("QDRANT_API_KEY", ""),
 		QdrantCollection: env("QDRANT_COLLECTION", "aster_faq"),
-		JWTSecret:        env("JWT_SECRET", defaultJWTSecret),
+		JWTSecret:        env("JWT_SECRET", ""),
 		JWTTTL:           envDuration("JWT_TTL_HOURS", 168, time.Hour),
-		AdminEmail:       strings.ToLower(env("ADMIN_EMAIL", "admin@aster.local")),
-		AdminPass:        env("ADMIN_PASSWORD", "Admin@12345"),
+		AdminEmail:       strings.ToLower(env("ADMIN_EMAIL", "")),
+		AdminPass:        env("ADMIN_PASSWORD", ""),
 		AdminName:        env("ADMIN_NAME", "运营管理员"),
 		SeedDemo:         envBool("SEED_DEMO_DATA", false),
 
@@ -152,6 +152,24 @@ func Load() (*Config, error) {
 		}
 		if len(c.JWTSecret) < 16 {
 			return nil, fmt.Errorf("JWT_SECRET must be at least 16 characters in production")
+		}
+	}
+	if c.AdminEmail == "" {
+		return nil, fmt.Errorf("ADMIN_EMAIL must be set")
+	}
+	if c.AdminPass == "" {
+		return nil, fmt.Errorf("ADMIN_PASSWORD must be set")
+	}
+	if c.AppEnv == "production" {
+		switch c.AdminPass {
+		case "Admin@12345", "replace-with-a-strong-admin-password":
+			return nil, fmt.Errorf("ADMIN_PASSWORD must be a strong random value in production (refusing known default/placeholder)")
+		}
+		if len(c.AdminPass) < 8 {
+			return nil, fmt.Errorf("ADMIN_PASSWORD must be at least 8 characters in production")
+		}
+		if c.AdminEmail == "admin@example.com" || c.AdminEmail == "admin@aster.local" {
+			return nil, fmt.Errorf("ADMIN_EMAIL must be changed from the example value in production")
 		}
 	}
 	if c.EmbeddingDim < 32 || c.EmbeddingDim > 8192 {

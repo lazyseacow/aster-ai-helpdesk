@@ -4,12 +4,10 @@ import { Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
 import { Logo } from '../../../shared/ui/Logo';
 import { Spinner } from '../../../shared/ui/Modal';
 import { useAdminAuth } from '../AdminAuthContext';
-import { useMeta } from '../useMeta';
 import { ApiError } from '../api';
 
 export function AdminLoginPage() {
   const { user, loading, login } = useAdminAuth();
-  const meta = useMeta();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from || '/admin';
@@ -68,7 +66,7 @@ export function AdminLoginPage() {
                 type="email"
                 autoComplete="username"
                 className="input pl-10"
-                placeholder="admin@aster.local"
+                placeholder="admin@example.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -103,7 +101,10 @@ export function AdminLoginPage() {
           </div>
 
           {error && (
-            <div className="rounded-xl border border-coral-200 bg-coral-50 px-3.5 py-2.5 text-[12px] font-medium leading-relaxed text-coral-600">
+            <div
+              className="rounded-xl border border-coral-200 bg-coral-50 px-3.5 py-2.5 text-[12px] font-medium leading-relaxed text-coral-600"
+              role="alert"
+            >
               {error}
             </div>
           )}
@@ -114,19 +115,6 @@ export function AdminLoginPage() {
           </button>
         </form>
 
-        {meta?.demo_data && (
-          <button
-            type="button"
-            onClick={() => {
-              setEmail('admin@aster.local');
-              setPassword('Admin@12345');
-              setError('');
-            }}
-            className="mt-5 font-mono text-[10.5px] text-ink-400 underline-offset-4 transition hover:text-ink hover:underline"
-          >
-            填入演示账号
-          </button>
-        )}
       </div>
     </div>
   );

@@ -29,18 +29,6 @@ export interface FAQResult {
   warning?: string;
 }
 
-export interface Meta {
-  app_name: string;
-  llm_mode: string;
-  llm_model?: string;
-  embedding_mode: string;
-  embedding_model?: string;
-  embedding_dim: number;
-  retrieval_top_k: number;
-  retrieval_min_score: number;
-  demo_data: boolean;
-}
-
 export interface TrendPoint {
   date: string;
   conversations: number;
