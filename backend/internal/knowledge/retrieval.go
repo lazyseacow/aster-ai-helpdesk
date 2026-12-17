@@ -218,12 +218,18 @@ func (r *Retriever) Search(ctx context.Context, query, intent string, limit int)
 		}
 	}
 
-	// 2) Lexical BM25 across active FAQs. Raw scores are saturated with
-	// l = raw / (raw + 3) instead of being normalized by the batch maximum, so a
-	// single incidental bigram match ("帮我…") cannot masquerade as a full match.
-	lexicalRaw := bm25Scores(query, faqs)
+	return rankFAQs(query, faqs, dense, intent, limit), nil
+}
 
-	// 3) Fuse normalized scores. Dense weight 0.6, lexical 0.4, plus small intent prior.
+// rankFAQs fuses lexical and dense scores into the final ranked hit list. It
+// is pure so retrieval quality can be evaluated without a database or Qdrant.
+//
+// Lexical BM25 raw scores are saturated with l = raw / (raw + 3) instead of
+// being normalized by the batch maximum, so a single incidental bigram match
+// cannot masquerade as a full match. Dense weight is 0.6, lexical 0.4, plus a
+// small intent prior.
+func rankFAQs(query string, faqs []FAQ, dense map[string]float64, intent string, limit int) []Hit {
+	lexicalRaw := bm25Scores(query, faqs)
 	denseAvailable := len(dense) > 0
 	out := make([]Hit, 0, len(faqs))
 	for _, f := range faqs {
@@ -258,48 +264,48 @@ func (r *Retriever) Search(ctx context.Context, query, intent string, limit int)
 	if len(out) > limit {
 		out = out[:limit]
 	}
-	return out, nil
+	return out
 }
 
-// bm25Scores computes BM25 relevance for each FAQ. Fields are weighted so the
-// question, similar questions and keywords matter more than the answer body.
-func bm25Scores(query string, faqs []FAQ) map[string]float64 {
-	qTokens := tokenize(query)
-	if len(qTokens) == 0 {
-		return map[string]float64{}
-	}
-	type doc struct {
-		id     string
-		tf     map[string]float64
-		length float64
-	}
-	docs := make([]doc, 0, len(faqs))
-	df := make(map[string]int)
-	totalLen := 0.0
+type bm25Doc struct {
+	id     string
+	tf     map[string]float64
+	length float64
+}
+
+func buildBM25Docs(faqs []FAQ, addFields func(f FAQ, add func(text string, weight float64))) []bm25Doc {
+	docs := make([]bm25Doc, 0, len(faqs))
 	for _, f := range faqs {
 		tf := make(map[string]float64)
-		addField := func(text string, weight float64) {
+		add := func(text string, weight float64) {
 			for _, tok := range tokenize(text) {
 				tf[tok] += weight
 			}
 		}
-		addField(f.Question, 3)
-		for _, s := range f.SimilarQuestions {
-			addField(s, 2)
-		}
-		for _, k := range f.Keywords {
-			addField(k, 3)
-		}
-		addField(f.Answer, 1)
+		addFields(f, add)
 		length := 0.0
 		for _, v := range tf {
 			length += v
 		}
-		for tok := range tf {
+		docs = append(docs, bm25Doc{id: f.ID, tf: tf, length: length})
+	}
+	return docs
+}
+
+// scoreBM25 computes raw BM25 for a set of pre-tokenized documents. Token
+// weights let synonym expansions contribute less than the user's own wording.
+func scoreBM25(qTerms []bm25QueryTerm, docs []bm25Doc) map[string]float64 {
+	scores := make(map[string]float64, len(docs))
+	if len(qTerms) == 0 || len(docs) == 0 {
+		return scores
+	}
+	df := make(map[string]int)
+	totalLen := 0.0
+	for _, d := range docs {
+		for tok := range d.tf {
 			df[tok]++
 		}
-		totalLen += length
-		docs = append(docs, doc{id: f.ID, tf: tf, length: length})
+		totalLen += d.length
 	}
 	n := float64(len(docs))
 	avgdl := totalLen / n
@@ -307,18 +313,48 @@ func bm25Scores(query string, faqs []FAQ) map[string]float64 {
 		avgdl = 1
 	}
 	const k1, b = 1.4, 0.55
-	scores := make(map[string]float64, len(docs))
 	for _, d := range docs {
 		var score float64
-		for _, tok := range qTokens {
-			freq := d.tf[tok]
+		for _, q := range qTerms {
+			freq := d.tf[q.token]
 			if freq == 0 {
 				continue
 			}
-			idf := math.Log(1 + (n-float64(df[tok])+0.5)/(float64(df[tok])+0.5))
-			score += idf * (freq * (k1 + 1)) / (freq + k1*(1-b+b*d.length/avgdl))
+			idf := math.Log(1 + (n-float64(df[q.token])+0.5)/(float64(df[q.token])+0.5))
+			score += q.weight * idf * (freq * (k1 + 1)) / (freq + k1*(1-b+b*d.length/avgdl))
 		}
 		scores[d.id] = score
+	}
+	return scores
+}
+
+// bm25Scores computes BM25 relevance for each FAQ. Question, keywords and
+// similar questions form a primary index; the answer body is a separate,
+// lower-weight index. A rare word that happens to occur only in an answer
+// (e.g. "一张" or "个月") therefore cannot outweigh a match on the curated
+// question/keyword fields.
+func bm25Scores(query string, faqs []FAQ) map[string]float64 {
+	qTerms := lexicalQueryTerms(query)
+	if len(qTerms) == 0 {
+		return map[string]float64{}
+	}
+	primaryDocs := buildBM25Docs(faqs, func(f FAQ, add func(string, float64)) {
+		add(f.Question, 3)
+		for _, s := range f.SimilarQuestions {
+			add(s, 2)
+		}
+		for _, k := range f.Keywords {
+			add(k, 3)
+		}
+	})
+	answerDocs := buildBM25Docs(faqs, func(f FAQ, add func(string, float64)) {
+		add(f.Answer, 1)
+	})
+	primary := scoreBM25(qTerms, primaryDocs)
+	answers := scoreBM25(qTerms, answerDocs)
+	scores := make(map[string]float64, len(faqs))
+	for _, f := range faqs {
+		scores[f.ID] = primary[f.ID] + 0.35*answers[f.ID]
 	}
 	return scores
 }
