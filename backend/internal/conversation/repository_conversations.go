@@ -114,6 +114,20 @@ func (s *Repository) GetConversationDetail(ctx context.Context, id string) (Conv
 	return detail, nil
 }
 
+func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
+	var m Message
+	var raw []byte
+	if err := row.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence,
+		&raw, &m.Handoff, &m.LatencyMs, &m.CreatedAt); err != nil {
+		return Message{}, err
+	}
+	m.Retrieval = []RetrievalRef{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &m.Retrieval)
+	}
+	return m, nil
+}
+
 func (s *Repository) ListMessages(ctx context.Context, conversationID string) ([]Message, error) {
 	rows, err := s.db.Pool().Query(ctx, `
 		SELECT id::text, conversation_id::text, role, content, intent, intent_confidence,
@@ -125,19 +139,63 @@ func (s *Repository) ListMessages(ctx context.Context, conversationID string) ([
 	defer rows.Close()
 	out := make([]Message, 0, 8)
 	for rows.Next() {
-		var m Message
-		var raw []byte
-		if err := rows.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence,
-			&raw, &m.Handoff, &m.LatencyMs, &m.CreatedAt); err != nil {
+		m, err := scanMessage(rows)
+		if err != nil {
 			return nil, err
-		}
-		m.Retrieval = []RetrievalRef{}
-		if len(raw) > 0 {
-			_ = json.Unmarshal(raw, &m.Retrieval)
 		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// ListRecentAIContext loads only the messages that can appear in the model's
+// conversation history: user/assistant/agent turns, excluding handoff notices,
+// newest max first and then restored to chronological order. This keeps long
+// conversations from loading every message just to discard most of them.
+func (s *Repository) ListRecentAIContext(ctx context.Context, conversationID string, max int) ([]Message, error) {
+	if max <= 0 {
+		return []Message{}, nil
+	}
+	rows, err := s.db.Pool().Query(ctx, `
+		SELECT id::text, conversation_id::text, role, content, intent, intent_confidence,
+		       retrieval, handoff, latency_ms, created_at
+		FROM messages
+		WHERE conversation_id = $1::uuid
+		  AND role IN ('user', 'assistant', 'agent')
+		  AND handoff = FALSE
+		ORDER BY seq DESC
+		LIMIT $2`, conversationID, max)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Message, 0, max)
+	for rows.Next() {
+		m, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
+// HasServiceReply reports whether a conversation has any assistant or human
+// agent reply without loading the full message history.
+func (s *Repository) HasServiceReply(ctx context.Context, conversationID string) (bool, error) {
+	var ok bool
+	err := s.db.Pool().QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1 FROM messages
+			WHERE conversation_id = $1::uuid AND role IN ('assistant', 'agent')
+		)`, conversationID).Scan(&ok)
+	return ok, err
 }
 
 type NewMessage struct {

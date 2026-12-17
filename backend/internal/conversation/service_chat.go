@@ -207,7 +207,7 @@ func (s *Service) Chat(ctx context.Context, userID, convID, rawContent string) (
 		}
 	}
 
-	history, err := s.repo.ListMessages(ctx, convID)
+	history, err := s.repo.ListRecentAIContext(ctx, convID, s.cfg.ContextMessages)
 	if err != nil {
 		return nil, err
 	}
@@ -521,16 +521,7 @@ func (s *Service) Handoff(ctx context.Context, userID, convID string) (*ChatResu
 }
 
 func (s *Service) hasServiceReply(ctx context.Context, convID string) (bool, error) {
-	msgs, err := s.repo.ListMessages(ctx, convID)
-	if err != nil {
-		return false, err
-	}
-	for _, m := range msgs {
-		if m.Role == "assistant" || m.Role == "agent" {
-			return true, nil
-		}
-	}
-	return false, nil
+	return s.repo.HasServiceReply(ctx, convID)
 }
 
 // GetConversationForUser returns full history after an ownership check.

@@ -9,12 +9,18 @@ import (
 	"aster-support/internal/platform/database"
 )
 
-type Repository struct {
-	db            *database.DB
-	conversations *conversation.Repository
+// ConversationLister is the public conversation read the analytics module
+// needs for recent-conversation widgets.
+type ConversationLister interface {
+	AdminListConversations(ctx context.Context, f conversation.AdminConvFilter) ([]conversation.ConversationSummary, int, error)
 }
 
-func NewRepository(db *database.DB, conversations *conversation.Repository) *Repository {
+type Repository struct {
+	db            *database.DB
+	conversations ConversationLister
+}
+
+func NewRepository(db *database.DB, conversations ConversationLister) *Repository {
 	return &Repository{db: db, conversations: conversations}
 }
 
