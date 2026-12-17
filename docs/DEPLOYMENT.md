@@ -105,7 +105,7 @@ curl -fsS http://127.0.0.1:8088/api/meta
 
 ```
 postgres connected; migrations applied
-admin account ensured: admin@example.com
+admin account ensured: admin@your-domain.com
 faq seed ensured (20 entries)
 redis connected: redis:6379
 embedding provider: local-hash (dim=384)
