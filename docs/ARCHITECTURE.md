@@ -54,13 +54,13 @@ cmd/server ─┬─▶ app ─▶ identity / knowledge / conversation / analyti
 
 conversation ─▶ identity                         （CurrentUser、UserReader 接口）
 conversation ─▶ knowledge                        （FAQRetriever 接口 + knowledge.Hit 公开类型）
-analytics    ─▶ conversation                     （公开 Repository / ConversationSummary 类型）
+analytics    ─▶ conversation                     （ConversationLister 接口 / ConversationSummary 类型）
 demo         ─▶ conversation（仅 RetrievalRef） + platform/database
 identity / knowledge / analytics / business ─▶ platform/*
 ```
 
 - 业务模块之间需要窄接口时，在**消费方**定义接口（例如 `conversation.FAQRetriever`、`conversation.UserReader`），由装配层把实现方注入。
-- 需要跨模块读取时，使用对方包的导出类型/导出方法（例如 `analytics` 调用 `conversation.Repository.AdminListConversations`）。
+- 需要跨模块读取时，使用对方包的导出类型/导出方法（例如 `analytics` 通过 `ConversationLister` 接口消费 `conversation.Repository.AdminListConversations`）。
 - `platform/*` 只依赖第三方库和标准库；跨模块共享的技术工具放这里（如 `httpx.WriteServiceError`、`database.IsNoRows`、`apperr`）。
 
 ### 禁止
@@ -153,7 +153,7 @@ shared ─✕ 任何 feature / app
 ## 6. 验证与边界
 
 - 后端每次改动：`go -C backend build ./...`、`go -C backend vet ./...`、`go -C backend test ./...`。
-- 前端每次改动：`npm --prefix frontend run build`（`tsc --noEmit && vite build`）。
+- 前端每次改动：`npm --prefix frontend test`（Vitest）与 `npm --prefix frontend run build`（`tsc --noEmit && vite build`）。
 - 不要提交 `.env` 的真实值或本地私有目录；需要环境变量清单时参考 `.env.example`。
 - 错误文案、错误码、HTTP 方法/路径、JSON 字段、SSE 事件、数据库迁移、Docker/Nginx 语义、环境变量名与默认端口都是需要保持兼容的契约；变更接口或 schema 时请同步更新文档与测试。
 - 新增文件后保持 `docs/ARCHITECTURE.md` 的目录职责与依赖规则同步；跨模块引入必须能在上面的“允许”清单中找到依据。

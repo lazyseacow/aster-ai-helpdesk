@@ -31,10 +31,11 @@ cd backend && go run ./cmd/server
 go -C backend build ./...
 go -C backend vet ./...
 go -C backend test ./...
+npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-如果改动了 API 行为，且本地已有可用的完整服务，可以运行 `node scripts/e2e-api.mjs` 做端到端验证；该脚本会写入测试数据，不要对生产库运行。
+如果改动了 API 行为，且本地已有可用的完整服务，可以运行 `node --env-file=.env scripts/e2e-api.mjs` 做端到端验证；脚本需要 `ADMIN_EMAIL` / `ADMIN_PASSWORD`，并会写入测试数据，不要对生产库运行。
 
 ## 代码与架构约定
 
@@ -57,4 +58,4 @@ npm --prefix frontend run build
 
 ## 报告问题
 
-提交 Issue 时请尽量提供复现步骤、期望结果、实际结果、运行环境与相关日志（请先脱敏）。安全漏洞请不要在公开 Issue 中披露细节，先通过仓库维护者提供的私密渠道联系。
+提交 Issue 时请尽量提供复现步骤、期望结果、实际结果、运行环境与相关日志（请先脱敏）。安全漏洞请不要在公开 Issue 中披露细节，报告方式见 [SECURITY.md](SECURITY.md)。

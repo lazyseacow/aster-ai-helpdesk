@@ -200,6 +200,8 @@ scrm-agent/
 ├── docs/ARCHITECTURE.md         # 目录职责、依赖规则与新增功能指南
 ├── docs/DEPLOYMENT.md           # 部署配置、上线流程、备份、安全与排障
 ├── scripts/e2e-api.mjs          # API 端到端验收脚本（演示引擎 68 项 / 真实大模型 70 项）
+├── SECURITY.md                  # 安全策略与漏洞报告渠道
+├── .github/workflows/ci.yml     # CI：后端/前端检查、Compose 校验与镜像构建
 ├── docker-compose.yml           # 生产编排（仅 web 对外暴露端口）
 ├── docker-compose.dev.yml       # 本地调试覆盖（基础服务映射到 127.0.0.1）
 ├── .env.example                 # 环境变量模板（复制为 .env 后按需修改，.env 不入库）
@@ -283,15 +285,15 @@ PostgreSQL 的 `faqs` 表是唯一事实源，Qdrant 索引按“立即写穿 + 
 ## 验证
 
 ```bash
-# 1. 后端单元测试（大模型客户端降级重试、Embedding 维度校验、演示引擎意图与越界判定）
-cd backend && go vet ./... && go test ./...
+# 1. 后端构建、静态检查与单元测试
+cd backend && go build ./... && go vet ./... && go test ./...
 
-# 2. API 端到端验收（演示引擎 68 项 / 真实大模型 70 项；覆盖注册登录、对话、意图、检索、转人工、评分、管理后台、FAQ 同步、限流、认证隔离、未登录拦截）
-node scripts/e2e-api.mjs                       # 默认 http://127.0.0.1:18088
-node scripts/e2e-api.mjs http://127.0.0.1:8088  # 也可直接针对 Nginx 入口
+# 2. 前端单元测试、类型检查与生产构建
+cd frontend && npm test && npm run build
 
-# 3. 前端类型检查与生产构建
-cd frontend && npm run build
+# 3. API 端到端验收（需要完整本地服务与 ADMIN_EMAIL/ADMIN_PASSWORD，会写入测试数据）
+node --env-file=.env scripts/e2e-api.mjs                       # 默认 http://127.0.0.1:18088
+node --env-file=.env scripts/e2e-api.mjs http://127.0.0.1:8088  # 也可直接针对 Nginx 入口
 ```
 
 E2E 脚本覆盖范围：健康检查、未登录拦截（匿名创建会话 401、`/api/auth/guest` 403）、注册登录与退出会话失效、多轮上下文追问、三类意图识别、越界自动转人工、人工接管/回复/结束、评分与更新、历史记录与数据隔离、管理后台总览/筛选/搜索/满意度、FAQ 增删改实时向量同步与重建索引、会话持久化、Redis 限流 `429 + Retry-After`，以及客户/管理双会话隔离（管理员不能走用户端登录、客户不能走管理端登录、两种会话不能互调对方 API、管理端 `/api/admin/auth/me`）。脚本每次运行会注册 3 个客户账号（注册接口按 IP 限流 10 次/10 分钟），连续频繁运行时如遇注册 429 请等待窗口过期或清理 `aster:ratelimit:auth:register:*`。
@@ -305,6 +307,7 @@ E2E 脚本覆盖范围：健康检查、未登录拦截（匿名创建会话 401
 - **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** — 生产部署配置、环境变量逐项说明、大模型/Embedding 接入、域名与 HTTPS、备份恢复、升级回滚、安全清单与故障排查。
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — 前后端目录职责、模块依赖规则与新增功能放置指南。
 - **[CONTRIBUTING.md](CONTRIBUTING.md)** — 本地开发、验证命令、提交规范与 Pull Request 清单。
+- **[SECURITY.md](SECURITY.md)** — 安全策略、漏洞报告方式与部署者安全责任。
 
 ---
 
@@ -316,14 +319,17 @@ E2E 脚本覆盖范围：健康检查、未登录拦截（匿名创建会话 401
 go -C backend build ./...
 go -C backend vet ./...
 go -C backend test ./...
+npm --prefix frontend test
 npm --prefix frontend run build
 ```
+
+CI 会执行与上面相同的检查，并校验 Compose 配置与前后端镜像构建；提交 Pull Request 前请确保本地检查通过。
 
 ## 安全提示
 
 - 不要提交 `.env`、真实密钥、访问令牌或生产数据；仓库只保留 [.env.example](.env.example)。如密钥曾进入版本库，请立即轮换。
 - 生产部署前请完成 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 中的上线前准备与安全加固清单；验收脚本会写入测试数据，不要直接对生产库运行。
-- 发现安全问题请不要在公开 Issue 中披露可利用细节，请先通过仓库维护者提供的私密渠道联系。
+- 发现安全问题请不要在公开 Issue 中披露可利用细节；报告方式见 [SECURITY.md](SECURITY.md)。
 
 ## 许可证
 

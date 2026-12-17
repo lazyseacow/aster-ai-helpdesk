@@ -366,9 +366,11 @@ docker compose up -d api
 
 ```bash
 # 针对 Nginx 入口跑完整 API 验收（演示引擎 68 项 / 真实大模型 70 项）
-node scripts/e2e-api.mjs http://127.0.0.1:8088
+node --env-file=.env scripts/e2e-api.mjs http://127.0.0.1:8088
 # 期望输出：通过 68 项（demo 引擎）或 70 项（openai 模型），失败 0 项 / 全部 API 验收通过
 ```
+
+验收脚本需要 `ADMIN_EMAIL` / `ADMIN_PASSWORD`（上面的 `--env-file=.env` 会读取 `.env`），不再内置演示管理员凭据。
 
 > 认证隔离与登录门槛也在自动化验收范围内：未登录创建会话 401、`/api/auth/guest` 返回 403、退出后旧会话失效 401、管理员账号走用户端登录 401、普通用户走管理端登录 401、客户会话调 `/api/admin/*` 401、管理会话调 `/api/auth/me` 401。脚本每次运行会注册 3 个客户账号；注册接口按 IP 限流 10 次/10 分钟，频繁重跑如遇注册 429 请等待窗口过期或清理 `aster:ratelimit:auth:register:*`。
 

@@ -35,7 +35,8 @@
 go -C backend build ./...
 go -C backend vet ./...
 go -C backend test ./...
+npm --prefix frontend test
 npm --prefix frontend run build   # tsc --noEmit && vite build
 ```
 
-可选：`node scripts/e2e-api.mjs`（需要已运行的 API/依赖基础设施；不要在未执行时声称通过）。
+可选：`node --env-file=.env scripts/e2e-api.mjs`（需要已运行的 API/依赖基础设施与管理员凭据；不要在未执行时声称通过）。
