@@ -1,0 +1,16 @@
+# 本地开发/调试覆盖文件：仅把基础服务暴露到 127.0.0.1（使用非默认端口，避免与本机已有服务冲突）。
+# 用法：docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis qdrant
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:15433:5432"
+  redis:
+    ports:
+      - "127.0.0.1:26380:6379"
+  qdrant:
+    ports:
+      - "127.0.0.1:16333:6333"
+      - "127.0.0.1:16334:6334"
+  api:
+    ports:
+      - "127.0.0.1:18088:8080"

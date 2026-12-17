@@ -1,0 +1,115 @@
+name: aster-support
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aster}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aster_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aster}
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    networks: [aster]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    networks: [aster]
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    volumes:
+      - qdrantdata:/qdrant/storage
+    restart: unless-stopped
+    networks: [aster]
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      PORT: "8080"
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Shanghai}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8088}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DATABASE_URL: ${DATABASE_URL:-postgres://aster:aster_dev_password@postgres:5432/aster?sslmode=disable}
+      REDIS_ADDR: ${REDIS_ADDR:-redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB: ${REDIS_DB:-0}
+      QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-aster_faq}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set to a strong random value}
+      JWT_TTL_HOURS: ${JWT_TTL_HOURS:-168}
+      ADMIN_NAME: ${ADMIN_NAME:-运营管理员}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@aster.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@12345}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-deepseek-chat}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-45}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-900}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-384}
+      RETRIEVAL_TOP_K: ${RETRIEVAL_TOP_K:-4}
+      RETRIEVAL_MIN_SCORE: ${RETRIEVAL_MIN_SCORE:-0.40}
+      HANDOFF_CONFIDENCE_THRESHOLD: ${HANDOFF_CONFIDENCE_THRESHOLD:-0.55}
+      CONTEXT_MESSAGES: ${CONTEXT_MESSAGES:-12}
+      INTENT_FAST_PATH: ${INTENT_FAST_PATH:-true}
+      STREAM_ANSWER: ${STREAM_ANSWER:-true}
+      FAQ_SYNC_INTERVAL_SECONDS: ${FAQ_SYNC_INTERVAL_SECONDS:-2}
+      FAQ_RECONCILE_INTERVAL_SECONDS: ${FAQ_RECONCILE_INTERVAL_SECONDS:-300}
+      CHAT_RATE_LIMIT: ${CHAT_RATE_LIMIT:-30}
+      CHAT_RATE_WINDOW_SECONDS: ${CHAT_RATE_WINDOW_SECONDS:-60}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    expose:
+      - "8080"
+    restart: unless-stopped
+    networks: [aster]
+
+  web:
+    build:
+      context: ./frontend
+    ports:
+      - "${APP_PORT:-8088}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [aster]
+
+volumes:
+  pgdata:
+  redisdata:
+  qdrantdata:
+
+networks:
+  aster:
+    driver: bridge

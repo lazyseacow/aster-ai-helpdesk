@@ -1,0 +1,352 @@
+@import '@fontsource-variable/inter/index.css';
+@import '@fontsource-variable/jetbrains-mono/index.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------
+   Theme tokens
+   :root          → customer app  (Codex-like light: warm grey canvas, white stage)
+   .theme-dark    → admin console (Harness-like dark: near-black, mono metadata)
+--------------------------------------------------------------------------- */
+:root {
+  --c-canvas: 241 241 237;
+  --c-stage: 247 247 244;
+  --c-paper: 255 255 255;
+  --c-bubble: 233 233 228;
+
+  --c-ink: 20 20 20;
+  --c-ink-950: 12 12 11;
+  --c-ink-800: 36 36 31;
+  --c-ink-700: 52 52 47;
+  --c-ink-600: 68 68 63;
+  --c-ink-500: 95 95 89;
+  --c-ink-400: 138 138 132;
+  --c-ink-300: 176 175 170;
+  --c-ink-200: 201 200 194;
+
+  --c-sand-50: 250 250 248;
+  --c-sand-100: 243 243 240;
+  --c-sand-200: 232 231 226;
+  --c-sand-300: 218 217 211;
+
+  --c-brand: 30 138 77;
+  --c-brand-50: 234 244 238;
+  --c-brand-100: 220 239 228;
+  --c-brand-200: 191 227 205;
+  --c-brand-400: 51 160 98;
+  --c-brand-500: 30 138 77;
+  --c-brand-600: 27 124 69;
+  --c-brand-700: 23 107 60;
+
+  --c-coral: 194 98 15;
+  --c-coral-50: 251 245 238;
+  --c-coral-100: 248 235 220;
+  --c-coral-200: 239 214 180;
+  --c-coral-400: 217 131 47;
+  --c-coral-500: 194 98 15;
+  --c-coral-600: 161 85 12;
+
+  --c-info: 76 125 240;
+  --c-info-50: 238 242 251;
+  --c-info-100: 226 234 250;
+  --c-info-200: 201 216 246;
+  --c-info-500: 76 125 240;
+  --c-info-600: 47 95 208;
+  --c-info-700: 39 79 176;
+
+  --c-warn: 217 154 43;
+  --c-warn-50: 251 243 226;
+  --c-warn-100: 247 234 208;
+  --c-warn-200: 240 221 184;
+  --c-warn-500: 217 154 43;
+  --c-warn-600: 148 99 26;
+
+  --c-violets: 124 106 230;
+  --c-violets-50: 240 238 251;
+  --c-violets-100: 230 226 248;
+  --c-violets-200: 218 212 245;
+  --c-violets-500: 124 106 230;
+  --c-violets-600: 91 73 199;
+
+  --ring: 20 20 20;
+}
+
+.theme-dark {
+  --c-canvas: 18 18 18;
+  --c-stage: 18 18 18;
+  --c-paper: 23 23 23;
+  --c-bubble: 30 30 30;
+
+  --c-ink: 232 232 229;
+  --c-ink-950: 10 10 10;
+  --c-ink-800: 214 214 210;
+  --c-ink-700: 194 194 190;
+  --c-ink-600: 170 170 165;
+  --c-ink-500: 160 160 155;
+  --c-ink-400: 126 126 121;
+  --c-ink-300: 94 94 90;
+  --c-ink-200: 69 69 66;
+
+  --c-sand-50: 26 26 26;
+  --c-sand-100: 30 30 30;
+  --c-sand-200: 38 38 38;
+  --c-sand-300: 51 51 51;
+
+  --c-brand: 111 217 150;
+  --c-brand-50: 22 36 28;
+  --c-brand-100: 26 43 33;
+  --c-brand-200: 36 56 43;
+  --c-brand-400: 79 191 122;
+  --c-brand-500: 111 217 150;
+  --c-brand-600: 127 224 162;
+  --c-brand-700: 150 232 179;
+
+  --c-coral: 245 174 102;
+  --c-coral-50: 42 31 20;
+  --c-coral-100: 51 38 26;
+  --c-coral-200: 74 53 32;
+  --c-coral-400: 245 174 102;
+  --c-coral-500: 245 174 102;
+  --c-coral-600: 247 188 128;
+
+  --c-info: 127 178 255;
+  --c-info-50: 22 32 46;
+  --c-info-100: 26 39 57;
+  --c-info-200: 36 54 77;
+  --c-info-500: 127 178 255;
+  --c-info-600: 156 196 255;
+  --c-info-700: 180 211 255;
+
+  --c-warn: 240 192 112;
+  --c-warn-50: 42 34 20;
+  --c-warn-100: 51 42 26;
+  --c-warn-200: 74 59 32;
+  --c-warn-500: 240 192 112;
+  --c-warn-600: 245 207 142;
+
+  --c-violets: 179 160 255;
+  --c-violets-50: 31 27 46;
+  --c-violets-100: 38 33 56;
+  --c-violets-200: 56 47 82;
+  --c-violets-500: 179 160 255;
+  --c-violets-600: 196 182 255;
+
+  --ring: 232 232 229;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-canvas font-sans text-ink antialiased;
+    font-feature-settings: 'cv11' on, 'ss01' on;
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: rgb(var(--c-ink) / 0.14);
+  }
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-ink-300;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--ring) / 0.55);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Surfaces ------------------------------------------------------------- */
+  .card {
+    @apply rounded-2xl border border-sand-200 bg-paper;
+  }
+  .card-flat {
+    @apply rounded-xl border border-sand-200 bg-paper;
+  }
+
+  /* Buttons -------------------------------------------------------------- */
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-[13px] font-semibold leading-none transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45;
+  }
+  .btn-primary {
+    @apply btn bg-ink text-canvas hover:opacity-90 active:scale-[0.98];
+  }
+  .btn-brand {
+    @apply btn bg-ink text-canvas hover:opacity-90 active:scale-[0.98];
+  }
+  .btn-coral {
+    @apply btn bg-coral text-canvas hover:opacity-90 active:scale-[0.98];
+  }
+  .btn-outline {
+    @apply btn border border-sand-300 bg-paper text-ink hover:border-ink-300 hover:bg-sand-50 active:scale-[0.98];
+  }
+  .btn-ghost {
+    @apply btn text-ink-500 hover:bg-ink/[0.05] hover:text-ink;
+  }
+  .btn-sm {
+    @apply px-3 py-1.5 text-[12px];
+  }
+
+  /* Forms ---------------------------------------------------------------- */
+  .input {
+    @apply w-full rounded-xl border border-sand-300 bg-paper px-3.5 py-2.5 text-sm text-ink transition placeholder:text-ink-300 focus:border-ink-300 focus:outline-none focus:ring-4 focus:ring-ink/[0.06];
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-semibold text-ink-500;
+  }
+
+  /* Bits ----------------------------------------------------------------- */
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold leading-none;
+  }
+  .eyebrow {
+    @apply font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-ink-400;
+  }
+  .skeleton {
+    background: linear-gradient(90deg, rgb(var(--c-sand-100)) 0%, rgb(var(--c-sand-50)) 50%, rgb(var(--c-sand-100)) 100%);
+    background-size: 800px 100%;
+    animation: shimmer 1.5s linear infinite;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--c-ink) / 0.16) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: rgb(var(--c-ink) / 0.16);
+    border-radius: 999px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  /* Chat surface --------------------------------------------------------- */
+  .bubble-user {
+    background: rgb(var(--c-bubble));
+    color: rgb(var(--c-ink-800));
+    border-radius: 20px 20px 6px 20px;
+  }
+  .composer-box {
+    @apply rounded-[26px] border border-sand-200 bg-paper shadow-composer transition-colors focus-within:border-ink-200;
+  }
+  .ref-card {
+    @apply rounded-[20px] border border-sand-200 bg-sand-50 p-2.5;
+  }
+  .rate-card {
+    @apply rounded-[20px] border border-sand-200 bg-paper p-4;
+  }
+  .rail-card {
+    @apply rounded-[20px] border border-sand-200 bg-paper p-4;
+  }
+
+  /* Admin console: role tags in conversation records --------------------- */
+  .role-chip {
+    @apply inline-flex shrink-0 items-center justify-center rounded-md px-1.5 py-[3px] font-mono text-[10px] font-semibold uppercase leading-none tracking-wide;
+  }
+  .role-chip-user {
+    background: rgb(127 178 255 / 0.12);
+    color: #7fb2ff;
+  }
+  .role-chip-assistant {
+    background: rgb(179 160 255 / 0.14);
+    color: #b3a0ff;
+  }
+  .role-chip-agent {
+    background: rgb(245 174 102 / 0.14);
+    color: #f5ae66;
+  }
+  .role-chip-system {
+    background: rgb(255 255 255 / 0.06);
+    color: #8a8a84;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+  .mask-fade-b {
+    -webkit-mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+    mask-image: linear-gradient(to bottom, black 70%, transparent 100%);
+  }
+  /* RichText bullet: short dash, Codex-like */
+  .rt-list {
+    list-style: none;
+    padding-left: 0;
+  }
+  .rt-list > li {
+    position: relative;
+    padding-left: 18px;
+  }
+  .rt-list > li::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: 0.86em;
+    width: 9px;
+    height: 1.5px;
+    border-radius: 1px;
+    background: rgb(var(--c-ink-300));
+  }
+}
+
+/* Dark-theme safety: primary fills flip to light surfaces, so literal white
+   text inside them must flip too. */
+.theme-dark .bg-ink.text-white,
+.theme-dark .bg-ink.text-white\/90 {
+  color: rgb(var(--c-canvas));
+}
+
+/* Subtle animated typing dots */
+.typing-dot {
+  animation: typing 1.2s infinite ease-in-out;
+}
+.typing-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Recharts polish */
+.recharts-cartesian-axis-tick-value {
+  font-family: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  fill: rgb(var(--c-ink-400));
+}
+.recharts-default-tooltip {
+  border-radius: 12px !important;
+}
+.recharts-surface:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

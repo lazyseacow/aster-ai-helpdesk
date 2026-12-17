@@ -1,0 +1,384 @@
+package knowledge
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"aster-support/internal/platform/ai"
+	"aster-support/internal/platform/cache"
+	"aster-support/internal/platform/vector"
+)
+
+const faqCacheKey = "aster:faqs:active:v1"
+
+type Hit struct {
+	FAQ     FAQ
+	Score   float64
+	Dense   float64
+	Lexical float64
+}
+
+// Retriever performs hybrid semantic retrieval: dense vector similarity from
+// Qdrant fused with an in-process BM25 lexical score. The fusion makes exact
+// product terms robust while still supporting paraphrased questions.
+type Retriever struct {
+	repo     *Repository
+	vec      *vector.Client
+	embedder ai.Embedder
+	cache    *cache.Cache
+	topK     int
+	minScore float64
+
+	// indexMu serializes vector index mutations inside this process; the Redis
+	// lock in sync.go extends the same guarantee across API replicas.
+	indexMu sync.Mutex
+}
+
+func NewRetriever(st *Repository, vec *vector.Client, embedder ai.Embedder, c *cache.Cache, topK int, minScore float64) *Retriever {
+	if topK <= 0 {
+		topK = 4
+	}
+	return &Retriever{repo: st, vec: vec, embedder: embedder, cache: c, topK: topK, minScore: minScore}
+}
+
+func (r *Retriever) MinScore() float64 { return r.minScore }
+func (r *Retriever) TopK() int         { return r.topK }
+func (r *Retriever) EmbedderName() string {
+	if r.embedder == nil {
+		return "none"
+	}
+	return r.embedder.Name()
+}
+
+func (r *Retriever) InvalidateFAQCache(ctx context.Context) {
+	if r.cache != nil {
+		_ = r.cache.Del(ctx, faqCacheKey)
+	}
+}
+
+func (r *Retriever) ActiveFAQs(ctx context.Context) ([]FAQ, error) {
+	if r.cache != nil {
+		var cached []FAQ
+		if ok, err := r.cache.GetJSON(ctx, faqCacheKey, &cached); err == nil && ok && len(cached) > 0 {
+			return cached, nil
+		}
+	}
+	faqs, err := r.repo.ListActiveFAQs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if r.cache != nil && len(faqs) > 0 {
+		_ = r.cache.SetJSON(ctx, faqCacheKey, faqs, 5*time.Minute)
+	}
+	return faqs, nil
+}
+
+func (r *Retriever) EmbedFAQ(ctx context.Context, f FAQ) ([]float32, error) {
+	text := ai.FAQEmbeddingText(f.Question, f.Answer, f.Category, f.Keywords, f.SimilarQuestions)
+	vecs, err := r.embedder.Embed(ctx, []string{text})
+	if err != nil {
+		return nil, err
+	}
+	if len(vecs) != 1 {
+		return nil, fmt.Errorf("unexpected embedding count %d", len(vecs))
+	}
+	return vecs[0], nil
+}
+
+// faqPayload is the Qdrant payload stored with each FAQ vector. version is the
+// FAQ's updated_at in Unix microseconds so reconciliation can detect a stale
+// vector without comparing embeddings.
+func faqPayload(f FAQ) map[string]any {
+	return map[string]any{
+		"faq_id":    f.ID,
+		"question":  f.Question,
+		"category":  f.Category,
+		"is_active": true,
+		"version":   f.UpdatedAt.UnixMicro(),
+	}
+}
+
+// ReindexAll rebuilds vectors for every active FAQ. Inactive and orphaned
+// points are removed from the collection so they can never surface in
+// retrieval. It runs under the index lock, embeds active FAQs in one batch,
+// and clears only the outbox tasks covered by its snapshot so concurrent FAQ
+// writes keep their pending sync task.
+func (r *Retriever) ReindexAll(ctx context.Context) (int, error) {
+	var indexed int
+	err := r.withIndexLock(ctx, faqIndexLockWait, func() error {
+		snapshot, err := r.repo.SnapshotFAQOutbox(ctx)
+		if err != nil {
+			return fmt.Errorf("snapshot outbox: %w", err)
+		}
+		faqs, err := r.repo.ListFAQs(ctx)
+		if err != nil {
+			return err
+		}
+		active := make([]FAQ, 0, len(faqs))
+		activeIDs := make(map[string]struct{}, len(faqs))
+		for _, f := range faqs {
+			if f.IsActive {
+				active = append(active, f)
+				activeIDs[f.ID] = struct{}{}
+			}
+		}
+		// Remove vectors of inactive FAQs and orphaned points left behind by
+		// deleted FAQs or failed deletes.
+		existing, err := r.vec.ListPoints(ctx)
+		if err != nil {
+			return fmt.Errorf("list qdrant points: %w", err)
+		}
+		stale := make([]string, 0)
+		for _, p := range existing {
+			if _, ok := activeIDs[p.ID]; !ok {
+				stale = append(stale, p.ID)
+			}
+		}
+		if len(stale) > 0 {
+			if err := r.vec.Delete(ctx, stale); err != nil {
+				return fmt.Errorf("delete stale vectors: %w", err)
+			}
+		}
+		points := make([]vector.Point, 0, len(active))
+		if len(active) > 0 {
+			texts := make([]string, len(active))
+			for i, f := range active {
+				texts[i] = ai.FAQEmbeddingText(f.Question, f.Answer, f.Category, f.Keywords, f.SimilarQuestions)
+			}
+			vecs, err := r.embedder.Embed(ctx, texts)
+			if err != nil {
+				return fmt.Errorf("embed faqs: %w", err)
+			}
+			if len(vecs) != len(active) {
+				return fmt.Errorf("unexpected embedding count %d (want %d)", len(vecs), len(active))
+			}
+			for i, f := range active {
+				points = append(points, vector.Point{ID: f.ID, Vector: vecs[i], Payload: faqPayload(f)})
+			}
+		}
+		if err := r.vec.Upsert(ctx, points); err != nil {
+			return err
+		}
+		if err := r.repo.CompleteFAQOutboxSnapshot(ctx, snapshot); err != nil {
+			return fmt.Errorf("clear outbox snapshot: %w", err)
+		}
+		r.InvalidateFAQCache(ctx)
+		indexed = len(points)
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	// A full rebuild defines the baseline for the current embedding pipeline.
+	if err := r.repo.SetFAQIndexFingerprint(ctx, r.IndexFingerprint()); err != nil {
+		return indexed, fmt.Errorf("save index fingerprint: %w", err)
+	}
+	return indexed, nil
+}
+
+func (r *Retriever) Search(ctx context.Context, query, intent string, limit int) ([]Hit, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = r.topK
+	}
+	faqs, err := r.ActiveFAQs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(faqs) == 0 {
+		return nil, nil
+	}
+	byID := make(map[string]FAQ, len(faqs))
+	for _, f := range faqs {
+		byID[f.ID] = f
+	}
+
+	// 1) Dense candidates from Qdrant. Failure degrades gracefully to lexical-only.
+	dense := make(map[string]float64)
+	if r.embedder != nil && r.vec != nil {
+		vecs, embErr := r.embedder.Embed(ctx, []string{query})
+		if embErr == nil && len(vecs) == 1 {
+			hits, searchErr := r.vec.Search(ctx, vecs[0], maxInt(12, limit*3))
+			if searchErr == nil {
+				for _, h := range hits {
+					if _, ok := byID[h.FAQID]; ok {
+						dense[h.FAQID] = clamp01(h.Score)
+					}
+				}
+			}
+		}
+	}
+
+	// 2) Lexical BM25 across active FAQs. Raw scores are saturated with
+	// l = raw / (raw + 3) instead of being normalized by the batch maximum, so a
+	// single incidental bigram match ("帮我…") cannot masquerade as a full match.
+	lexicalRaw := bm25Scores(query, faqs)
+
+	// 3) Fuse normalized scores. Dense weight 0.6, lexical 0.4, plus small intent prior.
+	denseAvailable := len(dense) > 0
+	out := make([]Hit, 0, len(faqs))
+	for _, f := range faqs {
+		d := dense[f.ID]
+		l := 0.0
+		if raw := lexicalRaw[f.ID]; raw > 0 {
+			l = raw / (raw + 3.0)
+		}
+		var score float64
+		if denseAvailable {
+			score = 0.6*d + 0.4*l
+		} else {
+			score = l
+		}
+		if intent != "" && intent != ai.IntentOther && f.Category == intent {
+			score += 0.04
+		}
+		if score > 1 {
+			score = 1
+		}
+		out = append(out, Hit{FAQ: f, Score: round4(score), Dense: round4(d), Lexical: round4(l)})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		if out[i].Lexical != out[j].Lexical {
+			return out[i].Lexical > out[j].Lexical
+		}
+		return out[i].FAQ.ID < out[j].FAQ.ID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// bm25Scores computes BM25 relevance for each FAQ. Fields are weighted so the
+// question, similar questions and keywords matter more than the answer body.
+func bm25Scores(query string, faqs []FAQ) map[string]float64 {
+	qTokens := tokenize(query)
+	if len(qTokens) == 0 {
+		return map[string]float64{}
+	}
+	type doc struct {
+		id     string
+		tf     map[string]float64
+		length float64
+	}
+	docs := make([]doc, 0, len(faqs))
+	df := make(map[string]int)
+	totalLen := 0.0
+	for _, f := range faqs {
+		tf := make(map[string]float64)
+		addField := func(text string, weight float64) {
+			for _, tok := range tokenize(text) {
+				tf[tok] += weight
+			}
+		}
+		addField(f.Question, 3)
+		for _, s := range f.SimilarQuestions {
+			addField(s, 2)
+		}
+		for _, k := range f.Keywords {
+			addField(k, 3)
+		}
+		addField(f.Answer, 1)
+		length := 0.0
+		for _, v := range tf {
+			length += v
+		}
+		for tok := range tf {
+			df[tok]++
+		}
+		totalLen += length
+		docs = append(docs, doc{id: f.ID, tf: tf, length: length})
+	}
+	n := float64(len(docs))
+	avgdl := totalLen / n
+	if avgdl == 0 {
+		avgdl = 1
+	}
+	const k1, b = 1.4, 0.55
+	scores := make(map[string]float64, len(docs))
+	for _, d := range docs {
+		var score float64
+		for _, tok := range qTokens {
+			freq := d.tf[tok]
+			if freq == 0 {
+				continue
+			}
+			idf := math.Log(1 + (n-float64(df[tok])+0.5)/(float64(df[tok])+0.5))
+			score += idf * (freq * (k1 + 1)) / (freq + k1*(1-b+b*d.length/avgdl))
+		}
+		scores[d.id] = score
+	}
+	return scores
+}
+
+func tokenize(s string) []string {
+	lower := strings.ToLower(s)
+	tokens := make([]string, 0, 32)
+	var han []rune
+	flushHan := func() {
+		if len(han) == 0 {
+			return
+		}
+		if len(han) == 1 {
+			tokens = append(tokens, string(han))
+		}
+		for i := 0; i+1 < len(han); i++ {
+			tokens = append(tokens, string(han[i:i+2]))
+		}
+		han = han[:0]
+	}
+	var word []rune
+	flushWord := func() {
+		if len(word) >= 2 {
+			tokens = append(tokens, string(word))
+		}
+		word = word[:0]
+	}
+	for _, r := range lower {
+		switch {
+		case unicode.Is(unicode.Han, r):
+			flushWord()
+			han = append(han, r)
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			flushHan()
+			word = append(word, r)
+		default:
+			flushHan()
+			flushWord()
+		}
+	}
+	flushHan()
+	flushWord()
+	return tokens
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func round4(v float64) float64 { return math.Round(v*10000) / 10000 }
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
