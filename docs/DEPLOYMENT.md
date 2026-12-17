@@ -43,7 +43,7 @@ openssl rand -base64 24 | tr -d '/+=' # 可用作数据库 / 管理员密码
 
 ### 2.3 生产 `.env` 配置
 
-复制 `.env.example` 为 `.env` 并逐项修改。**以下 8 项为上线必改项**：
+复制 `.env.example` 为 `.env` 并逐项修改。**以下为上线必改项**；其中 `POSTGRES_PASSWORD`、`DATABASE_URL`、`JWT_SECRET`、`ADMIN_EMAIL`、`ADMIN_PASSWORD` 由 `docker-compose.yml` 强制校验，未设置时 Compose 会直接拒绝启动，不提供演示默认凭据：
 
 | 变量 | 生产建议值 | 说明 |
 | --- | --- | --- |

@@ -110,7 +110,7 @@ lexical = raw / (raw + 3)      # 字段权重：问题 3 / 相似问法 2 / 关�
 ```bash
 # 1. 准备环境变量（.env 不入库；从模板复制后按需修改）
 cp .env.example .env
-# 至少修改 JWT_SECRET、POSTGRES_PASSWORD 与 DATABASE_URL 中的密码、ADMIN_EMAIL、ADMIN_PASSWORD 等必改项，详见 docs/DEPLOYMENT.md
+# 必填：JWT_SECRET、POSTGRES_PASSWORD、DATABASE_URL、ADMIN_EMAIL、ADMIN_PASSWORD（Compose 会校验缺失项，不再提供演示默认凭据）
 
 # 2. 构建并启动全栈（postgres / redis / qdrant / api / web）
 docker compose up -d --build
@@ -204,6 +204,7 @@ scrm-agent/
 ├── docker-compose.dev.yml       # 本地调试覆盖（基础服务映射到 127.0.0.1）
 ├── .env.example                 # 环境变量模板（复制为 .env 后按需修改，.env 不入库）
 ├── CONTRIBUTING.md              # 贡献指南
+├── LICENSE                      # MIT 许可证
 ├── AGENTS.md                    # AI 协作约定
 └── README.md
 ```
@@ -323,3 +324,7 @@ npm --prefix frontend run build
 - 不要提交 `.env`、真实密钥、访问令牌或生产数据；仓库只保留 [.env.example](.env.example)。如密钥曾进入版本库，请立即轮换。
 - 生产部署前请完成 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) 中的上线前准备与安全加固清单；验收脚本会写入测试数据，不要直接对生产库运行。
 - 发现安全问题请不要在公开 Issue 中披露可利用细节，请先通过仓库维护者提供的私密渠道联系。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
