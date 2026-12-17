@@ -47,7 +47,12 @@ export function Modal({
 
   return createPortal(
     <div className={theme === 'dark' ? 'theme-dark' : undefined}>
-      <div className="fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true">
+      <div
+        className="fixed inset-0 z-[100] flex items-end justify-center p-0 sm:items-center sm:p-6"
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === 'string' && title.trim() ? title : '对话框'}
+      >
         <div className="absolute inset-0 animate-fade-in bg-black/45 backdrop-blur-[2px]" onClick={onClose} />
         <div
           className={`relative flex max-h-[92vh] w-full ${widths[size]} animate-scale-in flex-col overflow-hidden rounded-t-2xl border border-sand-200 bg-paper shadow-lift sm:rounded-2xl`}

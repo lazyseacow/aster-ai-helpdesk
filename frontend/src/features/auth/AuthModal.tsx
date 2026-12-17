@@ -160,7 +160,10 @@ export function AuthModal() {
           </div>
 
           {error && (
-            <div className="rounded-xl border border-coral-200 bg-coral-50 px-3.5 py-2.5 text-[12.5px] font-medium leading-relaxed text-coral-600">
+            <div
+              className="rounded-xl border border-coral-200 bg-coral-50 px-3.5 py-2.5 text-[12.5px] font-medium leading-relaxed text-coral-600"
+              role="alert"
+            >
               {error}
             </div>
           )}
