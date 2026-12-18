@@ -1,5 +1,5 @@
 # ---- Build stage ----
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 
 # Install dependencies first so Docker layer cache is reused when only sources change.
@@ -10,7 +10,7 @@ COPY . .
 RUN npm run build
 
 # ---- Runtime stage ----
-FROM nginx:1.27-alpine AS runtime
+FROM nginx:1.31-alpine AS runtime
 
 # SPA fallback + /api reverse proxy configuration.
 COPY nginx.conf /etc/nginx/conf.d/default.conf
