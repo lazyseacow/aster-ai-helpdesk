@@ -68,6 +68,7 @@ async function main() {
   const suffix = Date.now();
   let receiverName = '';
   let channelID = '';
+  const admin = new Client();
   try {
     // The receiver runs on the Compose network so the API can resolve it by DNS.
     const networkName = 'aster-ai-helpdesk_aster';
@@ -76,7 +77,6 @@ async function main() {
     if (run.status !== 0) throw new Error(`receiver start failed: ${(run.stderr || '').slice(0, 500)}`);
     await new Promise((r) => setTimeout(r, 1500));
 
-    const admin = new Client();
     check((await admin.post('/api/admin/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).status === 200, '管理员登录');
     const created = await admin.post('/api/admin/channels', { name: `双向渠道 ${suffix}`, channel_type: 'email', reply_url: `http://${receiverName}:18090/hook` });
     const ch = created.data?.channel;
@@ -118,8 +118,6 @@ async function main() {
   } finally {
     if (channelID) {
       try {
-        const admin = new Client();
-        await admin.post('/api/admin/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
         await admin.del(`/api/admin/channels/${channelID}`);
       } catch { /* best-effort cleanup */ }
     }

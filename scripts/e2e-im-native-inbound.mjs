@@ -156,8 +156,6 @@ async function main() {
     for (const id of channels) {
       if (!id) continue;
       try {
-        const admin = new Client();
-        await admin.post('/api/admin/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
         await admin.del(`/api/admin/channels/${id}`);
       } catch { /* best effort */ }
     }

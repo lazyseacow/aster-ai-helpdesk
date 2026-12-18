@@ -61,12 +61,12 @@ async function main() {
   console.log(`\n▶ Aster 钉钉/飞书/企微机器人适配 E2E @ ${BASE}\n`);
   let receiverName = '';
   const channels = [];
+  const admin = new Client();
   try {
     receiverName = RECEIVER_NAME;
     const run = docker(['run', '-d', '--rm', '--name', receiverName, '--network', 'aster-ai-helpdesk_aster', '-p', '127.0.0.1:18091:18090', '-e', 'RECEIVER_PORT=18090', '-v', `${path.join(root, 'scripts', 'test-channel-receiver.mjs')}:/app/receiver.mjs:ro`, 'node:22-alpine', 'node', '/app/receiver.mjs']);
     if (run.status !== 0) throw new Error(`receiver start failed: ${(run.stderr || '').slice(0, 500)}`);
     await new Promise((r) => setTimeout(r, 1500));
-    const admin = new Client();
     check((await admin.post('/api/admin/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).status === 200, '管理员登录');
     const suffix = Date.now();
     const providers = [
@@ -128,8 +128,6 @@ async function main() {
     for (const id of channels) {
       if (!id) continue;
       try {
-        const admin = new Client();
-        await admin.post('/api/admin/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
         await admin.del(`/api/admin/channels/${id}`);
       } catch { /* best effort */ }
     }
