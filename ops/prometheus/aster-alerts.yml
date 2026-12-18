@@ -1,0 +1,106 @@
+# Example Prometheus alert rules for Aster's process-local /metrics endpoint.
+# Scrape the API container/port directly (the web container does not expose it).
+# Thresholds are starting points; tune them with the operator's own SLOs.
+groups:
+  - name: aster-production
+    rules:
+      - alert: AsterApiHighErrorRate
+        expr: |
+          sum(rate(aster_http_requests_total{status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(aster_http_requests_total[5m])), 1e-9)
+          > 0.02
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Aster API 5xx rate is above 2%"
+          description: "Only 2% of requests may fail. Check API logs and /api/health for PostgreSQL, Redis, Qdrant and faq_sync."
+
+      - alert: AsterLLMErrorRateHigh
+        expr: |
+          sum(rate(aster_llm_requests_total{outcome="error"}[5m]))
+          /
+          clamp_min(sum(rate(aster_llm_requests_total[5m])), 1e-9)
+          > 0.05
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "Aster model error rate is above 5%"
+          description: "A high model failure rate drives llm_unavailable handoffs. Check provider status, timeout, auth and rate limits."
+
+      - alert: AsterFirstTokenLatencyHigh
+        expr: |
+          sum(rate(aster_rag_stage_duration_ms_sum{stage="first_token"}[10m]))
+          /
+          clamp_min(sum(rate(aster_rag_stage_duration_ms_count{stage="first_token"}[10m])), 1e-9)
+          > 8000
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Aster average first-token latency is above 8s"
+          description: "This is an average of successfully streamed answers. Inspect classify/answer stage duration and provider latency."
+
+      - alert: AsterFirstTokenP95High
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(aster_rag_stage_histogram_ms_bucket{stage="first_token"}[10m])) by (le)
+          ) > 12000
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Aster p95 first-token latency is above 12s"
+          description: "The histogram is process-local per replica; Prometheus sums buckets across scraped instances before computing the quantile."
+
+      - alert: AsterWebhookQueueBacklog
+        expr: aster_queue_items{queue="webhook",state="pending"} > 100
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Aster has more than 100 pending webhook deliveries"
+          description: "Check webhook receiver availability, delivery failures and the oldest_pending_seconds gauge."
+
+      - alert: AsterWebhookOldestPendingHigh
+        expr: aster_queue_items{queue="webhook",state="oldest_pending_seconds"} > 300
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Oldest pending Aster webhook is older than 5 minutes"
+          description: "Inspect /api/admin/webhook-deliveries and retry/backoff logs."
+
+      - alert: AsterFAQVectorBacklog
+        expr: aster_queue_items{queue="faq_vector",state="pending"} > 100
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Aster FAQ vector outbox has more than 100 pending tasks"
+          description: "Check Qdrant and embedding provider availability; /api/health exposes faq_sync status."
+
+      - alert: AsterRetrievalMissRateHigh
+        expr: |
+          sum(rate(aster_rag_stage_total{stage="retrieval",outcome=~"miss|error"}[10m]))
+          /
+          clamp_min(sum(rate(aster_rag_stage_total{stage="retrieval"}[10m])), 1e-9)
+          > 0.40
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "More than 40% of Aster retrievals return no usable knowledge"
+          description: "Check published FAQs, retrieval thresholds, embedding/index health and run the RAG golden evaluation."
+
+      - alert: AsterEstimatedLLMCostSpike
+        expr: sum(increase(aster_llm_estimated_cost_usd_total[1h])) > 10
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Aster estimated model spend exceeds USD 10 in one hour"
+          description: "Set LLM_INPUT_PRICE_PER_1M_USD and LLM_OUTPUT_PRICE_PER_1M_USD to make this counter meaningful, and tune the USD threshold to your budget."

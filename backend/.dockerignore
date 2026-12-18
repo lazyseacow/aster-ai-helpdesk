@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+bin/
+*.exe
+*.test
+*.out
+.git
+.gitignore
