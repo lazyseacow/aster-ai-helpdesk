@@ -46,4 +46,4 @@
 
 1. 用真实企业应用进行联调：飞书事件订阅（Encrypt Key/Verification Token）、钉钉机器人 outgoing（appSecret）、企微自建应用（Token/EncodingAESKey/CorpID），并记录真实请求。
 2. 按需支持 provider 应用消息 API 的私聊回复（企微 message/send、钉钉 sessionWebhook、飞书 im/v1/messages）。
-3. 远端 CI：推送本轮提交并核对 GitHub Actions（含新增 E2E 步骤），更新 `docs/evidence/remote-ci-v1.1.0.md`。
+3. 远端 CI：已推送 `b1cfeac`/`a30fcf3`，最终 run `50208704663` 全绿（含新增原生入站 E2E），记录见 `docs/evidence/remote-ci-v1.1.1.md`。

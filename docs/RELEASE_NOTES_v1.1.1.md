@@ -1,6 +1,6 @@
 # Aster v1.1.1 发布说明
 
-发布日期：2026-12-18。v1.1.1 在 v1.1.0 基础上新增飞书/钉钉/企微**原生入站回调**（飞书加密事件/URL challenge、钉钉 outgoing、企微 AES XML/echostr）及内置测试。代码已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；远端 CI 结果见 `docs/evidence/remote-ci-v1.1.1.md`。
+发布日期：2026-12-18。v1.1.1 在 v1.1.0 基础上新增飞书/钉钉/企微**原生入站回调**（飞书加密事件/URL challenge、钉钉 outgoing、企微 AES XML/echostr）及内置测试。代码已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；GitHub Actions CI 全绿（run `50208704663`，commit `a30fcf3`），详见 `docs/evidence/remote-ci-v1.1.1.md`。
 
 本版本汇集五项生产改造及企业 IM 双向适配。详细实现与逐轮验收见 `docs/PRODUCTION_AUDIT_ROUND*.md`；变更索引见 `CHANGELOG.md`。
 
@@ -89,7 +89,7 @@ curl -fsS http://127.0.0.1:18088/api/version
 
 ## 已知问题与未完成项
 
-- **远端 CI**：v1.1.0 的 `main` push CI 全绿（`afb75c3`、`c723ff0`），记录见 `docs/evidence/remote-ci-v1.1.0.md`；v1.1.1 的 CI 与 Release 记录见 `docs/evidence/remote-ci-v1.1.1.md`。
+- **远端 CI**：v1.1.0 的 `main` push CI 全绿（`afb75c3`、`c723ff0`），记录见 `docs/evidence/remote-ci-v1.1.0.md`；v1.1.1 的 CI 全绿（run `50208704663`，commit `a30fcf3`，含新增原生入站 E2E），记录见 `docs/evidence/remote-ci-v1.1.1.md`。Release workflow 由 `v1.1.1` tag 触发。
 - **企业 IM 边界**：钉钉/飞书/企微支持官方群机器人 Webhook 文本发送与加签，以及飞书加密事件/URL challenge、钉钉 outgoing、企微 AES XML/echostr 原生 HTTP 回调入站；未实现官方 SDK 长连接（WebSocket/Stream）、附件/富文本/@提醒/卡片/撤回/投递回执；入站后进入人工队列，不自动 AI 回复；真实企业租户联调尚需真实机器人/应用凭据。
 - **SLA 通知边界**：仅 Webhook outbox；无预警阈值、自动升级、直发邮件/IM、`aster_sla_*` 指标；先标记后入队，崩溃窗口可能丢一次通知。
 - **前端边界**：客户/管理员登录与注册已支持工作区 slug 输入并记住选择（切换需重新登录/重新加载，暂无顶栏切换器）；管理端「集成与 API」支持创建/删除入站渠道，「团队与审计」支持团队/成员与默认 SLA 管理，HandoffsPage 展示团队/逾期标记；尚无顶栏工作区切换器与租户配额。浏览器 UI 交互未自动化。
