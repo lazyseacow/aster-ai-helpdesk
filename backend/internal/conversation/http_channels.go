@@ -25,6 +25,9 @@ type channelInput struct {
 	ChannelType    string `json:"channel_type"`
 	ReplyURL       string `json:"reply_url"`
 	ProviderSecret string `json:"provider_secret"`
+	VerifyToken    string `json:"provider_verify_token"`
+	EncryptKey     string `json:"provider_encrypt_key"`
+	CorpID         string `json:"provider_corp_id"`
 }
 
 func (s *Handler) HandleAdminListChannels(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +52,9 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 	in.ChannelType = strings.ToLower(strings.TrimSpace(in.ChannelType))
 	in.ReplyURL = strings.TrimSpace(in.ReplyURL)
 	in.ProviderSecret = strings.TrimSpace(in.ProviderSecret)
+	in.VerifyToken = strings.TrimSpace(in.VerifyToken)
+	in.EncryptKey = strings.TrimSpace(in.EncryptKey)
+	in.CorpID = strings.TrimSpace(in.CorpID)
 	if n := utf8.RuneCountInString(in.Name); n < 1 || n > 80 {
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "渠道名称长度需为 1–80 个字符")
 		return
@@ -66,13 +72,17 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "provider_secret 过长")
 		return
 	}
+	if len(in.VerifyToken) > 500 || len(in.EncryptKey) > 500 || len(in.CorpID) > 200 {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "provider 验证/加密配置过长")
+		return
+	}
 	if in.ReplyURL != "" {
 		if err := webhook.ValidateTargetURL(in.ReplyURL, s.channelAllowPrivate); err != nil {
 			httpx.WriteError(w, http.StatusBadRequest, "validation_error", "回复回调地址不安全或格式不合法（需 http(s)，默认拒绝内网/回环）")
 			return
 		}
 	}
-	channel, secret, err := s.store.CreateChannel(r.Context(), in.Name, in.ChannelType, in.ReplyURL, in.ProviderSecret, identity.CurrentUser(r).ID)
+	channel, secret, err := s.store.CreateChannel(r.Context(), in.Name, in.ChannelType, in.ReplyURL, in.ProviderSecret, in.VerifyToken, in.EncryptKey, in.CorpID, identity.CurrentUser(r).ID)
 	if err != nil {
 		httpx.WriteServiceError(w, err)
 		return

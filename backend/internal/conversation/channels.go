@@ -26,3 +26,13 @@ type ChannelInboundResult struct {
 	MessageID      string `json:"message_id"`
 	TicketID       string `json:"ticket_id,omitempty"`
 }
+
+type ChannelInboundConfig struct {
+	Channel        ChannelIntegration
+	Secret         string
+	ProviderSecret string
+	VerifyToken    string
+	EncryptKey     string
+	CorpID         string
+	WorkspaceID    string
+}

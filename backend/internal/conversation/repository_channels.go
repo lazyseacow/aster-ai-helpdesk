@@ -43,15 +43,15 @@ func newChannelSecret() (string, error) {
 	return "chsec_" + hex.EncodeToString(b[:]), nil
 }
 
-func (s *Repository) CreateChannel(ctx context.Context, name, channelType, replyURL, providerSecret, createdBy string) (ChannelIntegration, string, error) {
+func (s *Repository) CreateChannel(ctx context.Context, name, channelType, replyURL, providerSecret, verifyToken, encryptKey, corpID, createdBy string) (ChannelIntegration, string, error) {
 	secret, err := newChannelSecret()
 	if err != nil {
 		return ChannelIntegration{}, "", err
 	}
 	c, err := scanChannel(s.db.Pool(ctx).QueryRow(ctx, `
-		INSERT INTO channel_integrations (name, channel_type, reply_url, provider_secret, secret, created_by)
-		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid)
-		RETURNING `+channelCols, name, channelType, replyURL, providerSecret, secret, createdBy))
+		INSERT INTO channel_integrations (name, channel_type, reply_url, provider_secret, provider_verify_token, provider_encrypt_key, provider_corp_id, secret, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid)
+		RETURNING `+channelCols, name, channelType, replyURL, providerSecret, verifyToken, encryptKey, corpID, secret, createdBy))
 	if err != nil {
 		return ChannelIntegration{}, "", err
 	}
@@ -85,6 +85,24 @@ func (s *Repository) GetChannelForInbound(ctx context.Context, id string) (Chann
 		return c, "", "", err
 	}
 	return c, secret, workspaceID, nil
+}
+
+func (s *Repository) GetChannelInboundConfig(ctx context.Context, id string) (ChannelInboundConfig, error) {
+	var cfg ChannelInboundConfig
+	err := s.db.System(ctx).QueryRow(ctx, `
+		SELECT id::text, name, channel_type, COALESCE(reply_url, ''), is_active, created_at, updated_at,
+		       secret, provider_secret, provider_verify_token, provider_encrypt_key, provider_corp_id, workspace_id::text
+		FROM channel_integrations WHERE id = $1::uuid`, id).
+		Scan(&cfg.Channel.ID, &cfg.Channel.Name, &cfg.Channel.ChannelType, &cfg.Channel.ReplyURL,
+			&cfg.Channel.IsActive, &cfg.Channel.CreatedAt, &cfg.Channel.UpdatedAt,
+			&cfg.Secret, &cfg.ProviderSecret, &cfg.VerifyToken, &cfg.EncryptKey, &cfg.CorpID, &cfg.WorkspaceID)
+	if err != nil {
+		if database.IsNoRows(err) {
+			return cfg, apperr.ErrNotFound
+		}
+		return cfg, err
+	}
+	return cfg, nil
 }
 
 // IngestChannelMessage maps an external thread/sender to a workspace guest and

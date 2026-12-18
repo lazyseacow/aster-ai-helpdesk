@@ -4,7 +4,7 @@ import "runtime"
 
 // Version/Commit/BuildDate are overridden at image build time with -ldflags -X.
 var (
-	Version   = "1.1.0"
+	Version   = "1.1.1"
 	Commit    = "dev"
 	BuildDate = "unknown"
 )

@@ -41,6 +41,7 @@
 - **SLA 通知**：worker 在发送前原子标记通知时间，每工单/阶段至多入队一次；入队失败会清空标记以便重试，但标记后进程崩溃可能丢失该次通知。外部投递仍由签名 Webhook/接收方负责；不要把 `sla.breached` 当作法律或合同告警的唯一通道。
 - **渠道回复回调（SSRF/密钥）**：`reply_url` 与 Webhook 使用同一安全客户端（默认拒绝私网/回环/链路本地、解析时校验、禁止重定向、10s 超时）；生产必须保持 `CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES=false`，只有隔离 CI 的本地接收容器可临时为 true。回复负载包含客户对话内容与外部发件人 ID，回调网关必须验证 `X-Aster-Signature`/`X-Aster-Timestamp` 并妥善存储；渠道密钥明文存库（类似 Webhook secret），泄露后应删除重建渠道。outbox 重试 5 次后标记 failed，需通过日志/指标排查，当前无管理端 outbox 页面。
 - **企业 IM 机器人密钥**：`provider_secret`（钉钉/飞书加签 Secret）与渠道 `secret` 一样明文存数据库但不在列表/日志/API 响应回显；`reply_url` 应使用官方 HTTPS Webhook 地址，生产保持禁止私网回调。群机器人消息会包含人工回复正文及可能的外部会话/客户上下文，发送到第三方平台前需确认企业数据合规；当前未实现附件、富文本、@提醒、卡片与投递回执。
+- **企业 IM 原生入站验签/解密**：飞书路由校验 `X-Lark-Signature` 与 Verify Token 后 AES 解密，钉钉路由校验毫秒时间戳（±1h）与 outgoing `sign`，企微路由校验 SHA1 签名、AES-CBC 解密并可选校验 CorpID；未配置密钥的渠道返回配置错误、拒绝明文绕过；错误签名 401。`provider_verify_token/provider_encrypt_key/provider_corp_id` 创建后不回显。原生回调仍要求公网 HTTPS 可达（或企业内网隧道）；不在本代码内终止 TLS，需由反向代理提供 HTTPS。
 
 ## 安全更新注意事项
 

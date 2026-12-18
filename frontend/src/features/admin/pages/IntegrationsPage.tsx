@@ -40,6 +40,9 @@ export function IntegrationsPage() {
   const [channelType, setChannelType] = useState<'email' | 'im' | 'webhook' | 'dingtalk' | 'feishu' | 'wecom'>('email');
   const [channelReplyUrl, setChannelReplyUrl] = useState('');
   const [providerSecret, setProviderSecret] = useState('');
+  const [verifyToken, setVerifyToken] = useState('');
+  const [encryptKey, setEncryptKey] = useState('');
+  const [corpId, setCorpId] = useState('');
   const [newChannel, setNewChannel] = useState<{ secret: string; inbound_url: string } | null>(null);
   const [busy, setBusy] = useState('');
 
@@ -143,11 +146,14 @@ export function IntegrationsPage() {
     }
     setBusy('channel');
     try {
-      const created = await adminApi.createChannel({ name: channelName, channel_type: channelType, reply_url: channelReplyUrl.trim(), provider_secret: providerSecret.trim() });
+      const created = await adminApi.createChannel({ name: channelName, channel_type: channelType, reply_url: channelReplyUrl.trim(), provider_secret: providerSecret.trim(), provider_verify_token: verifyToken.trim(), provider_encrypt_key: encryptKey.trim(), provider_corp_id: corpId.trim() });
       setNewChannel({ secret: created.secret, inbound_url: created.inbound_url });
       setChannelName('');
       setChannelReplyUrl('');
       setProviderSecret('');
+      setVerifyToken('');
+      setEncryptKey('');
+      setCorpId('');
       toast.success('入站渠道已创建，签名密钥只显示这一次');
       await load();
     } catch (err) {
@@ -298,12 +304,19 @@ export function IntegrationsPage() {
           {(channelType === 'dingtalk' || channelType === 'feishu') && (
             <input className="input py-2 md:w-[210px]" type="password" autoComplete="off" placeholder="机器人签名 Secret（可选）" aria-label="机器人签名密钥" value={providerSecret} onChange={(e) => setProviderSecret(e.target.value)} />
           )}
+          {(channelType === 'dingtalk' || channelType === 'feishu' || channelType === 'wecom') && (
+            <>
+              <input className="input py-2 md:w-[190px]" placeholder="事件回调 Verify Token" aria-label="事件回调验证 Token" value={verifyToken} onChange={(e) => setVerifyToken(e.target.value)} />
+              <input className="input py-2 md:w-[210px]" placeholder="事件加密 Key / EncodingAESKey" aria-label="事件加密密钥" value={encryptKey} onChange={(e) => setEncryptKey(e.target.value)} />
+              <input className="input py-2 md:w-[170px]" placeholder="CorpID（企微可选）" aria-label="CorpID" value={corpId} onChange={(e) => setCorpId(e.target.value)} />
+            </>
+          )}
           <button type="button" className="btn-primary btn-sm" onClick={handleCreateChannel} disabled={busy === 'channel'}>
             <Plus className="h-3.5 w-3.5" />{busy === 'channel' ? '创建中…' : '创建渠道'}
           </button>
         </div>
         <p className="mt-2 text-[10.5px] leading-relaxed text-ink-400">
-          外部邮件/IM 网关向入站地址 POST 签名 JSON；同一外部消息 ID 重放不会重复建消息/工单，外部线程映射到内部会话后直接进入人工队列并按默认 SLA 计时。填写回复回调 URL 后，人工回复会以同样签名头 POST 给通用网关；选择钉钉/飞书/企微机器人时，`reply_url` 填官方群机器人 Webhook URL，系统按对应官方文本协议与加签规则发送（钉钉/飞书可选填机器人签名 Secret）。默认拒绝内网/回环目标，5 次失败后停止重试。
+          外部邮件/IM 网关向入站地址 POST 签名 JSON；同一外部消息 ID 重放不会重复建消息/工单，外部线程映射到内部会话后直接进入人工队列并按默认 SLA 计时。填写回复回调 URL 后，人工回复会以同样签名头 POST 给通用网关；选择钉钉/飞书/企微机器人时，`reply_url` 填官方群机器人 Webhook URL，系统按对应官方文本协议与加签规则发送（钉钉/飞书可选填机器人签名 Secret）。事件回调还支持 `/api/channels/inbound/[id]/dingtalk`、`/feishu`、`/wecom`（飞书/企微加密事件需填 Verify Token、Encrypt Key；企微另填 EncodingAESKey 与 CorpID）。默认拒绝内网/回环目标，5 次失败后停止重试。
         </p>
         {newChannel && (
           <div className="mt-3 space-y-2 rounded-xl border border-brand-200 bg-brand-50 p-3">

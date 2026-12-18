@@ -2,9 +2,9 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，生产增量记录见 `docs/PRODUCTION_AUDIT_ROUND*.md`。
 
-## [1.1.0] - 2026-12-17
+## [1.1.1] - 2026-12-18
 
-这是 Aster 五项生产改造的汇总版本，已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`，远端 CI 全绿（见 [远端 CI 记录](docs/evidence/remote-ci-v1.1.0.md)）。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.0.md](docs/RELEASE_NOTES_v1.1.0.md)。
+这是 Aster 五项生产改造及企业 IM 原生入站回调整合版本，已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；远端 CI 记录见 `docs/evidence/remote-ci-v1.1.1.md`，v1.1.0 基础记录见 [remote-ci-v1.1.0.md](docs/evidence/remote-ci-v1.1.0.md)。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.1.md](docs/RELEASE_NOTES_v1.1.1.md)。
 
 ### Added
 
@@ -30,7 +30,7 @@
 
 ### Known limitations
 
-- 钉钉/飞书/企微已支持官方群机器人 Webhook 文本发送与加签；但企业自建应用原生入站回调、SMTP/IMAP 直接收发、附件/富文本/卡片与投递回执未实现。
+- 钉钉/飞书/企微支持官方群机器人 Webhook 文本发送与加签，以及飞书加密事件/URL challenge、钉钉 outgoing、企微 AES XML/echostr 原生 HTTP 回调入站；官方 SDK 长连接、附件/富文本/卡片与投递回执未实现。
 - SLA 通知仅到 Webhook outbox，没有自动升级、邮件/IM 直发、预警阈值或 `aster_sla_*` 指标。
 - 导出 payload 存 PostgreSQL JSONB，尚未对象存储/分片流式；worker 多副本大 backlog 未压测。
 - 前端登录/注册表单已支持工作区 slug 并记忆选择；管理端「集成与 API」可管理入站渠道，「团队与审计」可管理团队/成员与默认 SLA；尚无顶栏工作区切换器与租户配额；每个用户仍属单一工作区。

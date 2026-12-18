@@ -42,7 +42,7 @@ services:
     build:
       context: ./backend
       args:
-        VERSION: ${APP_VERSION:-1.1.0}
+        VERSION: ${APP_VERSION:-1.1.1}
         COMMIT: ${APP_COMMIT:-unknown}
         BUILD_DATE: ${APP_BUILD_DATE:-unknown}
     environment:
