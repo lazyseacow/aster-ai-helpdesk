@@ -1,6 +1,6 @@
 # Aster v1.1.2 发布说明
 
-发布日期：2026-12-18。v1.1.2 在 v1.1.1 基础上接入钉钉/飞书/企微**官方 SDK WebSocket/Stream 长连接**（`connection_mode=stream`），并清理远端历史 Dependabot 分支与 PR。代码已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；GitHub Actions CI 记录见 `docs/evidence/remote-ci-v1.1.2.md`。
+发布日期：2026-12-18。v1.1.2 在 v1.1.1 基础上接入钉钉/飞书/企微**官方 SDK WebSocket/Stream 长连接**（`connection_mode=stream`），并清理远端历史 Dependabot 分支与 PR。代码已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；GitHub Actions CI 全绿（run `50211262208`，commit `26cab0a`），详见 `docs/evidence/remote-ci-v1.1.2.md`。
 
 本版本汇集五项生产改造及企业 IM 双向适配。详细实现与逐轮验收见 `docs/PRODUCTION_AUDIT_ROUND*.md`；变更索引见 `CHANGELOG.md`。
 
@@ -90,7 +90,7 @@ curl -fsS http://127.0.0.1:18088/api/version
 
 ## 已知问题与未完成项
 
-- **远端 CI**：v1.1.0 CI 全绿记录见 `docs/evidence/remote-ci-v1.1.0.md`；v1.1.1 全绿（run `50208704663`）见 `docs/evidence/remote-ci-v1.1.1.md`；v1.1.2 记录见 `docs/evidence/remote-ci-v1.1.2.md`。
+- **远端 CI**：v1.1.0 CI 全绿记录见 `docs/evidence/remote-ci-v1.1.0.md`；v1.1.1 全绿（run `50208704663`）见 `docs/evidence/remote-ci-v1.1.1.md`；v1.1.2 全绿（run `50211262208`，commit `26cab0a`）见 `docs/evidence/remote-ci-v1.1.2.md`。
 - **企业 IM 边界**：支持官方群机器人 Webhook 出站、飞书/钉钉/企微原生 HTTP 回调入站，以及官方 SDK WebSocket/Stream 长连接入站；未实现长连接出站回复（回复仍走 `reply_url`/outbox）、附件/富文本/@提醒/卡片/撤回/回执；入站后进入人工队列，不自动 AI 回复。官方 SDK 长连接需真实企业应用/机器人凭据才能完成云端握手验证，本机仅验证到编译、配置 API 与渠道对账逻辑，未做真实云端长连接联调。
 - **SLA 通知边界**：仅 Webhook outbox；无预警阈值、自动升级、直发邮件/IM、`aster_sla_*` 指标；先标记后入队，崩溃窗口可能丢一次通知。
 - **前端边界**：客户/管理员登录与注册已支持工作区 slug 输入并记住选择（切换需重新登录/重新加载，暂无顶栏切换器）；管理端「集成与 API」支持创建/删除入站渠道，「团队与审计」支持团队/成员与默认 SLA 管理，HandoffsPage 展示团队/逾期标记；尚无顶栏工作区切换器与租户配额。浏览器 UI 交互未自动化。

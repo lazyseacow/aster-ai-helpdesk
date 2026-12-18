@@ -36,7 +36,7 @@
 | 备份恢复 | 30 张表行数一致，合计 2463 行，`schema_migrations=15` |
 | 本机版本 | `/api/version` = `1.1.2` |
 | 远端分支 | 仅 `origin/main`；open PRs=0 |
-| 远端 CI | 本轮推送后结果见 `docs/evidence/remote-ci-v1.1.2.md` |
+| 远端 CI | run `50211262208` completed/success（commit `26cab0a`，4 job 全绿），见 `docs/evidence/remote-ci-v1.1.2.md` |
 
 ## 4. 剩余
 
