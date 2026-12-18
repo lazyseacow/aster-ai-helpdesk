@@ -6,7 +6,7 @@ Aster AI Helpdesk 是一个可私有化部署、可配置行业场景的开源�
 
 > 技术栈：**Go + React/TypeScript + PostgreSQL + Qdrant + Redis + Docker Compose**，MIT License。
 
-当前发布候选：**v1.1.0**。见 [CHANGELOG.md](CHANGELOG.md) 与 [v1.1.0 发布说明](docs/RELEASE_NOTES_v1.1.0.md)（当前工作树未提交/未打 tag，远端 CI 记录待补跑）。
+当前版本：**v1.1.0**，已推送至 [lazyseacow/aster-ai-helpdesk](https://github.com/lazyseacow/aster-ai-helpdesk)。见 [CHANGELOG.md](CHANGELOG.md)、[v1.1.0 发布说明](docs/RELEASE_NOTES_v1.1.0.md) 与 [远端 CI 记录](docs/evidence/remote-ci-v1.1.0.md)。
 
 ## 核心能力
 

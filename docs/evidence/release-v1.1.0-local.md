@@ -2,7 +2,7 @@
 
 日期：2026-12-17（Asia/Shanghai），环境：Windows 本机 Docker Compose `aster-ai-helpdesk`，真实 PostgreSQL 16 / Redis 7 / Qdrant v1.12.5，模型 `openai:deepseek-v4.1-flash`，Embedding `local-hash`。
 
-> 这是**本地**验证记录，不是 GitHub Actions 远端运行记录。仓库当前无 git remote、无 `gh`/GitHub token，且改动未提交，因此无法触发远端 CI；待具备 remote 后按 `docs/RELEASE_NOTES_v1.1.0.md` 发布流程推送并补 `remote-ci-v1.1.0` 记录。
+> 这是**本地**验证记录；GitHub Actions 远端结果另见 `docs/evidence/remote-ci-v1.1.0.md`（`main` push run 全绿）。
 
 ## 构建与版本
 
@@ -36,6 +36,5 @@
 
 ## 未运行/未满足
 
-- 远端 GitHub Actions：未运行（无 remote/凭据，未推送）。
 - `go test -race`：仅 CI 配置；本机 Windows 无 gcc，未运行。
-- 真实邮件/企业 IM provider 协议适配与投递回执、SLA 邮件/IM 直发、对象存储导出、多副本大 backlog 压测、浏览器 UI 交互：未实现/未验证。
+- 真实企业租户机器人（钉钉/飞书/企微）投递与回执、provider 原生入站回调、SLA 邮件/IM 直发、对象存储导出、多副本大 backlog 压测、浏览器 UI 交互：未实现/未验证（本地仅用模拟 receiver 验证协议与加签）。

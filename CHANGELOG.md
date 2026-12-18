@@ -4,7 +4,7 @@
 
 ## [1.1.0] - 2026-12-17
 
-这是 Aster 五项生产改造的汇总候选版本，当前工作树尚未提交/打 tag；远端 CI 记录待仓库具备 remote 后补跑。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.0.md](docs/RELEASE_NOTES_v1.1.0.md)。
+这是 Aster 五项生产改造的汇总版本，已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`，远端 CI 全绿（见 [远端 CI 记录](docs/evidence/remote-ci-v1.1.0.md)）。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.0.md](docs/RELEASE_NOTES_v1.1.0.md)。
 
 ### Added
 

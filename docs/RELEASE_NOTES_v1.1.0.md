@@ -1,6 +1,6 @@
 # Aster v1.1.0 发布说明
 
-发布日期：2026-12-17（候选版本；工作树未提交/未打 tag，远端 CI 待补跑）。
+发布日期：2026-12-18。代码已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`，GitHub Actions CI 全绿（run `50206187372`，commit `c723ff0`）；详见 `docs/evidence/remote-ci-v1.1.0.md`。
 
 本版本汇集五项生产改造。详细实现与逐轮验收见 `docs/PRODUCTION_AUDIT_ROUND1.md` 至 `ROUND9.md`；变更索引见 `CHANGELOG.md`。
 
@@ -88,7 +88,7 @@ curl -fsS http://127.0.0.1:18088/api/version
 
 ## 已知问题与未完成项
 
-- **远端 CI 记录缺失**：当前仓库没有 git remote、`gh`/token，且所有改动尚未提交/推送，无法实际触发 GitHub Actions；`.github/workflows/ci.yml` 与 `release.yml` 已准备，需在有 remote 后推送并补记录。
+- **远端 CI**：已推送 `main`（`afb75c3` 基线、`c723ff0` 企业 IM 机器人提交），两次 push CI 均全绿（Backend/Frontend/Docker builds/API integration，含新增渠道与 SLA E2E）；记录见 `docs/evidence/remote-ci-v1.1.0.md`。Release workflow 需要推送 tag 触发；本次会话已创建并推送 `v1.1.0` tag（见仓库 Releases/Tags）。
 - **真实 provider 协议适配未完成**：当前支持通用签名网关的入站与人工回复回调 outbox，但没有直接 SMTP/IMAP 或飞书/企微 SDK、附件/富文本/投递回执；入站后进入人工队列，不自动 AI 回复。
 - **SLA 通知边界**：仅 Webhook outbox；无预警阈值、自动升级、直发邮件/IM、`aster_sla_*` 指标；先标记后入队，崩溃窗口可能丢一次通知。
 - **前端边界**：客户/管理员登录与注册已支持工作区 slug 输入并记住选择（切换需重新登录/重新加载，暂无顶栏切换器）；管理端「集成与 API」支持创建/删除入站渠道，「团队与审计」支持团队/成员与默认 SLA 管理，HandoffsPage 展示团队/逾期标记；尚无顶栏工作区切换器与租户配额。浏览器 UI 交互未自动化。
