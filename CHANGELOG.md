@@ -2,6 +2,24 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，生产增量记录见 `docs/PRODUCTION_AUDIT_ROUND*.md`。
 
+## [1.1.3] - 2026-12-18
+
+按用户要求移除企业 IM 供应商专用对接，清理代码、依赖、配置与前端入口；保留通用 `email/im/webhook` 签名渠道（外部网关适配）。仓库远端分支已整理为仅 `main`，Dependabot 改为按月分组/限额。
+
+### Removed
+
+- 渠道类型 `dingtalk` / `feishu` / `wecom` 及其管理端选项、API 字段与校验。
+- 企业 IM 机器人 Webhook 专用出站格式/加签、飞书/钉钉/企微原生入站回调路由与加密验签、官方 SDK WebSocket/Stream 长连接管理器。
+- 相关 Go 依赖：`open-dingtalk/dingtalk-stream-sdk-go`、`larksuite/oapi-sdk-go/v3`、`go-sphere/wecom-aibot-go-sdk` 及其传递依赖。
+- 前端企业 IM 专用的 Secret/Verify Token/Encrypt Key/CorpID/连接模式输入。
+- 相关专用 E2E 脚本、CI 步骤与文档；历史发布说明（v1.1.1/v1.1.2）保留为发布历史。
+
+### Changed
+
+- 迁移 `016_remove_im_provider_adapters.sql` 删除 `dingtalk/feishu/wecom` 渠道记录与 `connection_mode/provider_*` 列/约束，恢复 `channel_type IN ('email','im','webhook')`。
+- 通用签名入站 `/api/channels/inbound/{id}`、回复 outbox/`reply_url` 与 `CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES`/`CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS` 保留。
+- 渠道管理 UI 只保留 邮件/企业 IM/Webhook 网关 + 可选回复回调 URL。
+
 ## [1.1.2] - 2026-12-18
 
 这是 Aster 五项生产改造、企业 IM 原生入站回调与官方 SDK WebSocket/Stream 长连接的整合版本，已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；远端 CI 记录见 `docs/evidence/remote-ci-v1.1.2.md`，历史记录见 [remote-ci-v1.1.1.md](docs/evidence/remote-ci-v1.1.1.md) / [remote-ci-v1.1.0.md](docs/evidence/remote-ci-v1.1.0.md)。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.2.md](docs/RELEASE_NOTES_v1.1.2.md)。

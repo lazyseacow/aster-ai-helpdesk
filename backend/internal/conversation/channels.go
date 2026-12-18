@@ -3,15 +3,13 @@ package conversation
 import "time"
 
 type ChannelIntegration struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	ChannelType    string    `json:"channel_type"`
-	ReplyURL       string    `json:"reply_url,omitempty"`
-	ConnectionMode string    `json:"connection_mode,omitempty"`
-	ProviderAppID  string    `json:"provider_app_id,omitempty"`
-	IsActive       bool      `json:"is_active"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	ChannelType string    `json:"channel_type"`
+	ReplyURL    string    `json:"reply_url,omitempty"`
+	IsActive    bool      `json:"is_active"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type ChannelInboundInput struct {
@@ -30,11 +28,7 @@ type ChannelInboundResult struct {
 }
 
 type ChannelInboundConfig struct {
-	Channel        ChannelIntegration
-	Secret         string
-	ProviderSecret string
-	VerifyToken    string
-	EncryptKey     string
-	CorpID         string
-	WorkspaceID    string
+	Channel     ChannelIntegration
+	Secret      string
+	WorkspaceID string
 }

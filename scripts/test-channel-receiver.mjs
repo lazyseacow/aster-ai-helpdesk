@@ -30,14 +30,8 @@ http
           raw,
           body,
         });
-        const path = (req.url || '').split('?')[0];
-        const reply = path === '/dingtalk' || path === '/wecom'
-          ? '{"errcode":0,"errmsg":"ok"}'
-          : path === '/feishu'
-            ? '{"code":0,"msg":"success","data":{}}'
-            : '{"ok":true}';
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(reply);
+        res.end('{"ok":true}');
       });
       return;
     }

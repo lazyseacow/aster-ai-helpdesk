@@ -37,12 +37,9 @@
 - **工作区创建**：`POST /api/admin/workspaces` 仅 `admin:manage`（owner）在已认证工作区可调用；创建的新 owner 只能通过带 `workspace` slug 的登录入口进入新工作区。slug 必须唯一、验证邮箱/密码/名称；不创建跨区邀请链接。
 - **异步导出令牌**：只能由已登录客户为自己的已完成任务生成；令牌为 32 字节随机数，服务端只存 SHA-256，10 分钟有效，重复生成会覆盖旧令牌；产物 24 小时后过期并清空 payload。下载端点无 Cookie 鉴权，拿到令牌即可下载，因此令牌等同短期能力凭证，禁止写入日志/Referer；响应 `Cache-Control: no-store`。数据库使用 `System` 按哈希查找跨工作区任务，这是受控的 token capability 查询，不能泛化到业务查询。
 - **保留期与法律保留**：`aster-retention` 默认 dry-run；`-apply` 才删除。只清理已结束（resolved）会话和超期审计，active/human 会话与 `legal_hold=true` 永不在自动清理范围；法律保留会话会阻止客户自删会话与注销账号。清理操作写入 `retention.purge` 审计但记录本身也受审计保留期约束，生产应外部留存 CLI 输出。在线清理不覆盖 Webhook 已投递副本、客户下载副本、人工留存与加密备份，需按部署方备份/销毁流程处理。
-- **入站渠道签名**：`POST /api/channels/inbound/{id}` 公开但要求 `HMAC-SHA256(secret, "<unix_timestamp>.<raw_body>")`，时间戳仅在 ±5 分钟内有效，常量时间比较；密钥只存数据库并在创建时返回一次，列表不返回。每个渠道在事务内串行处理，外部消息 ID 唯一约束保证重放幂等；删除渠道后返回 404。请求体上限 1 MiB、内容 ≤5000 字。当前没有出站回执/provider 协议适配，网关必须自行验证并安全保存渠道密钥；不要将该端点暴露为无签名通用消息 API。
+- **入站渠道签名**：`POST /api/channels/inbound/{id}` 公开但要求 `HMAC-SHA256(secret, "<unix_timestamp>.<raw_body>")`，时间戳仅在 ±5 分钟内有效，常量时间比较；密钥只存数据库并在创建时返回一次，列表不返回。每个渠道在事务内串行处理，外部消息 ID 唯一约束保证重放幂等；删除渠道后返回 404。请求体上限 1 MiB、内容 ≤5000 字。当前没有出站回执或具体供应商协议适配，网关必须自行验证并安全保存渠道密钥；不要将该端点暴露为无签名通用消息 API。
 - **SLA 通知**：worker 在发送前原子标记通知时间，每工单/阶段至多入队一次；入队失败会清空标记以便重试，但标记后进程崩溃可能丢失该次通知。外部投递仍由签名 Webhook/接收方负责；不要把 `sla.breached` 当作法律或合同告警的唯一通道。
 - **渠道回复回调（SSRF/密钥）**：`reply_url` 与 Webhook 使用同一安全客户端（默认拒绝私网/回环/链路本地、解析时校验、禁止重定向、10s 超时）；生产必须保持 `CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES=false`，只有隔离 CI 的本地接收容器可临时为 true。回复负载包含客户对话内容与外部发件人 ID，回调网关必须验证 `X-Aster-Signature`/`X-Aster-Timestamp` 并妥善存储；渠道密钥明文存库（类似 Webhook secret），泄露后应删除重建渠道。outbox 重试 5 次后标记 failed，需通过日志/指标排查，当前无管理端 outbox 页面。
-- **企业 IM 机器人密钥**：`provider_secret`（钉钉/飞书加签 Secret）与渠道 `secret` 一样明文存数据库但不在列表/日志/API 响应回显；`reply_url` 应使用官方 HTTPS Webhook 地址，生产保持禁止私网回调。群机器人消息会包含人工回复正文及可能的外部会话/客户上下文，发送到第三方平台前需确认企业数据合规；当前未实现附件、富文本、@提醒、卡片与投递回执。
-- **企业 IM 原生入站验签/解密**：飞书路由校验 `X-Lark-Signature` 与 Verify Token 后 AES 解密，钉钉路由校验毫秒时间戳（±1h）与 outgoing `sign`，企微路由校验 SHA1 签名、AES-CBC 解密并可选校验 CorpID；未配置密钥的渠道返回配置错误、拒绝明文绕过；错误签名 401。`provider_verify_token/provider_encrypt_key/provider_corp_id` 创建后不回显。原生回调仍要求公网 HTTPS 可达（或企业内网隧道）；不在本代码内终止 TLS，需由反向代理提供 HTTPS。
-- **IM SDK 长连接**：stream 模式使用渠道 `provider_app_id` + `provider_secret` 主动向钉钉/飞书/企微官方 WebSocket 端点发起 TLS 连接，不开放公网入站回调；凭据存数据库、列表/日志不回显，需防止数据库/备份泄露。长连接只负责入站收消息，人工回复仍通过 outbox + `reply_url` 发送；如未配置 `reply_url`，回复不会回传到 IM。SDK 自动重连，需监控日志中的认证失败/断线；当前未用真实企业凭据验证云端握手。
 
 ## 安全更新注意事项
 

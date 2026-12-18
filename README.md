@@ -6,7 +6,7 @@ Aster AI Helpdesk 是一个可私有化部署、可配置行业场景的开源�
 
 > 技术栈：**Go + React/TypeScript + PostgreSQL + Qdrant + Redis + Docker Compose**，MIT License。
 
-当前版本：**v1.1.2**，已推送至 [lazyseacow/aster-ai-helpdesk](https://github.com/lazyseacow/aster-ai-helpdesk)。见 [CHANGELOG.md](CHANGELOG.md)、[v1.1.2 发布说明](docs/RELEASE_NOTES_v1.1.2.md)、[v1.1.1 发布说明](docs/RELEASE_NOTES_v1.1.1.md) 与远端 CI 记录。
+当前版本：**v1.1.3**，已推送至 [lazyseacow/aster-ai-helpdesk](https://github.com/lazyseacow/aster-ai-helpdesk)。见 [CHANGELOG.md](CHANGELOG.md)、[v1.1.3 发布说明](docs/RELEASE_NOTES_v1.1.3.md) 与远端 CI 记录。
 
 ## 核心能力
 
@@ -19,7 +19,7 @@ Aster AI Helpdesk 是一个可私有化部署、可配置行业场景的开源�
 | 人工协作 | 工单队列、接入、人工回复、结束并邀请评分；人工团队与成员、工单分配、默认 SLA 首响/解决时限与逾期标记；逾期阶段通过 `sla.breached` Webhook 每阶段至多通知一次；用户端保存完整上下文与满意度 |
 | 权限与审计 | `owner / admin / supervisor / agent / analyst` 五类角色、动作级权限、管理员生命周期、可撤销会话、管理写操作审计 |
 | 多工作区隔离 | 工作区可创建独立 owner；用户、会话、知识/来源文档、画像、审计、API Key、嵌入组件、Webhook 与用量按 workspace 隔离；PostgreSQL RLS + 非 superuser 应用角色、独立缓存 key 与 Qdrant payload 过滤 |
-| 外部渠道入站与回复 | 签名入站渠道（email/im/webhook 网关）：时间戳 HMAC、外部消息 ID 幂等、外部发件人/会话映射、入站即进入人工队列并按默认 SLA 计时；可选 `reply_url` 将人工回复经签名 outbox 异步回调通用网关；内置钉钉/飞书/企微官方群机器人 Webhook 文本发送与加签、原生 HTTP 入站回调，以及官方 SDK WebSocket/Stream 长连接入站（`connection_mode=stream`）；管理端可创建/删除渠道绑定 |
+| 外部渠道入站与回复 | 签名入站渠道（email/im/webhook 网关）：时间戳 HMAC、外部消息 ID 幂等、外部发件人/会话映射、入站即进入人工队列并按默认 SLA 计时；可选 `reply_url` 将人工回复经签名 outbox 异步回调通用网关；管理端可创建/删除渠道绑定。不内置具体企业 IM 供应商 SDK/协议，由外部网关适配到该通用协议 |
 | 客户数据权利 | 客户可创建异步导出任务（24 小时产物、10 分钟下载令牌）导出本人账号/会话/消息/引用/评分；可删除单条对话，或在再次输入密码确认后永久注销账号并级联清理；法律保留会话禁止客户删除/注销 |
 | 网站嵌入组件 | 在「集成与 API」创建组件并复制嵌入代码；访客使用独立 `visitor` scope、来源白名单和 24 小时内有效的短期会话，与登录客户隔离 |
 | 开放 API 与 Webhook | 服务端只读 API（`knowledge:read / conversations:read / analytics:read`）；HMAC 签名 Webhook outbox 与自动重试 |
@@ -172,11 +172,7 @@ node --env-file=.env scripts/eval-rag.mjs http://127.0.0.1:18088 \
 
 第十四轮完成了渠道人工回复回调 outbox：管理员回复经签名异步 POST 到网关 `reply_url`，含退避重试与去重，见 [docs/PRODUCTION_AUDIT_ROUND14.md](docs/PRODUCTION_AUDIT_ROUND14.md)。
 
-第十五轮完成了钉钉/飞书/企微官方群机器人 Webhook 文本发送与加签适配，见 [docs/PRODUCTION_AUDIT_ROUND15.md](docs/PRODUCTION_AUDIT_ROUND15.md)。
-
-第十六轮完成了飞书加密事件/URL challenge、钉钉 outgoing、企微 AES XML 原生入站回调，见 [docs/PRODUCTION_AUDIT_ROUND16.md](docs/PRODUCTION_AUDIT_ROUND16.md)。
-
-第十七轮接入了钉钉官方 Stream SDK、飞书官方 WebSocket SDK 与企微智能机器人 WebSocket SDK 长连接（stream 模式），并清理了远端历史 Dependabot 分支/PR，见 [docs/PRODUCTION_AUDIT_ROUND17.md](docs/PRODUCTION_AUDIT_ROUND17.md)。
+第十七轮清理了远端历史 Dependabot 分支/PR，并收紧 Dependabot 策略。第十八轮按用户要求移除了钉钉/飞书/企微专用渠道类型、原生回调、机器人出站、SDK 长连接与相关依赖，只保留 `email/im/webhook` 通用签名渠道；见 [docs/PRODUCTION_AUDIT_ROUND18.md](docs/PRODUCTION_AUDIT_ROUND18.md)。
 
 ### 3. 接入渠道
 

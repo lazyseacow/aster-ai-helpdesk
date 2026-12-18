@@ -117,10 +117,6 @@ func (s *Server) Handler() http.Handler {
 	// Embedded website widget: a scoped guest token can only use this surface.
 	mux.HandleFunc("POST /api/embed/session", s.widgets.HandleSession)
 	mux.HandleFunc("POST /api/channels/inbound/{id}", s.conv.HandleChannelInbound)
-	mux.HandleFunc("POST /api/channels/inbound/{id}/feishu", s.conv.HandleFeishuInbound)
-	mux.HandleFunc("POST /api/channels/inbound/{id}/dingtalk", s.conv.HandleDingTalkInbound)
-	mux.HandleFunc("GET /api/channels/inbound/{id}/wecom", s.conv.HandleWecomVerify)
-	mux.HandleFunc("POST /api/channels/inbound/{id}/wecom", s.conv.HandleWecomInbound)
 	mux.HandleFunc("POST /api/embed/conversations", s.id.VisitorAuth(s.conv.HandleCreateConversation))
 	mux.HandleFunc("GET /api/embed/conversations", s.id.VisitorAuth(s.conv.HandleListConversations))
 	mux.HandleFunc("GET /api/embed/conversations/{id}", s.id.VisitorAuth(s.conv.HandleGetConversation))

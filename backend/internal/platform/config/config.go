@@ -89,13 +89,12 @@ type Config struct {
 
 	// Webhook delivery worker. Private targets are rejected by default to make
 	// SSRF exploitation of a compromised admin account harder.
-	WebhookPollInterval            time.Duration
-	WebhookAllowPrivateTarget      bool
-	ExportPollInterval             time.Duration
-	SLAPollInterval                time.Duration
-	ChannelReplyAllowPrivate       bool
-	ChannelOutboxPollInterval      time.Duration
-	ChannelStreamReconcileInterval time.Duration
+	WebhookPollInterval       time.Duration
+	WebhookAllowPrivateTarget bool
+	ExportPollInterval        time.Duration
+	SLAPollInterval           time.Duration
+	ChannelReplyAllowPrivate  bool
+	ChannelOutboxPollInterval time.Duration
 }
 
 func Load() (*Config, error) {
@@ -138,24 +137,23 @@ func Load() (*Config, error) {
 		EmbeddingModel:    env("EMBEDDING_MODEL", "text-embedding-3-small"),
 		EmbeddingDim:      envInt("EMBEDDING_DIM", 384),
 
-		RetrievalTopK:                  envInt("RETRIEVAL_TOP_K", 4),
-		RetrievalMinScore:              envFloat("RETRIEVAL_MIN_SCORE", 0.40),
-		HandoffConfidenceThreshold:     envFloat("HANDOFF_CONFIDENCE_THRESHOLD", 0.55),
-		ContextMessages:                envInt("CONTEXT_MESSAGES", 12),
-		IntentFastPath:                 envBool("INTENT_FAST_PATH", true),
-		StreamAnswer:                   envBool("STREAM_ANSWER", true),
-		FAQSyncInterval:                envDuration("FAQ_SYNC_INTERVAL_SECONDS", 2, time.Second),
-		FAQReconcileInterval:           envDuration("FAQ_RECONCILE_INTERVAL_SECONDS", 300, time.Second),
-		KnowledgeFetchAllowPrivate:     envBool("KNOWLEDGE_FETCH_ALLOW_PRIVATE_ADDRESSES", false),
-		ChatRateLimit:                  envInt("CHAT_RATE_LIMIT", 30),
-		ChatRateWindow:                 envDuration("CHAT_RATE_WINDOW_SECONDS", 60, time.Second),
-		WebhookPollInterval:            envDuration("WEBHOOK_POLL_INTERVAL_SECONDS", 3, time.Second),
-		WebhookAllowPrivateTarget:      envBool("WEBHOOK_ALLOW_PRIVATE_ADDRESSES", false),
-		ExportPollInterval:             envDuration("DATA_EXPORT_POLL_INTERVAL_SECONDS", 2, time.Second),
-		SLAPollInterval:                envDuration("SLA_POLL_INTERVAL_SECONDS", 5, time.Second),
-		ChannelReplyAllowPrivate:       envBool("CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES", false),
-		ChannelOutboxPollInterval:      envDuration("CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS", 2, time.Second),
-		ChannelStreamReconcileInterval: envDuration("CHANNEL_STREAM_RECONCILE_SECONDS", 15, time.Second),
+		RetrievalTopK:              envInt("RETRIEVAL_TOP_K", 4),
+		RetrievalMinScore:          envFloat("RETRIEVAL_MIN_SCORE", 0.40),
+		HandoffConfidenceThreshold: envFloat("HANDOFF_CONFIDENCE_THRESHOLD", 0.55),
+		ContextMessages:            envInt("CONTEXT_MESSAGES", 12),
+		IntentFastPath:             envBool("INTENT_FAST_PATH", true),
+		StreamAnswer:               envBool("STREAM_ANSWER", true),
+		FAQSyncInterval:            envDuration("FAQ_SYNC_INTERVAL_SECONDS", 2, time.Second),
+		FAQReconcileInterval:       envDuration("FAQ_RECONCILE_INTERVAL_SECONDS", 300, time.Second),
+		KnowledgeFetchAllowPrivate: envBool("KNOWLEDGE_FETCH_ALLOW_PRIVATE_ADDRESSES", false),
+		ChatRateLimit:              envInt("CHAT_RATE_LIMIT", 30),
+		ChatRateWindow:             envDuration("CHAT_RATE_WINDOW_SECONDS", 60, time.Second),
+		WebhookPollInterval:        envDuration("WEBHOOK_POLL_INTERVAL_SECONDS", 3, time.Second),
+		WebhookAllowPrivateTarget:  envBool("WEBHOOK_ALLOW_PRIVATE_ADDRESSES", false),
+		ExportPollInterval:         envDuration("DATA_EXPORT_POLL_INTERVAL_SECONDS", 2, time.Second),
+		SLAPollInterval:            envDuration("SLA_POLL_INTERVAL_SECONDS", 5, time.Second),
+		ChannelReplyAllowPrivate:   envBool("CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES", false),
+		ChannelOutboxPollInterval:  envDuration("CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS", 2, time.Second),
 	}
 
 	loc, err := time.LoadLocation(c.Timezone)
