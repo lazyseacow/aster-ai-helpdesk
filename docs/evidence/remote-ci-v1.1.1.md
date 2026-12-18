@@ -23,4 +23,4 @@
 ## 备注
 
 - 该记录来自 GitHub Actions API 的公开 run/job 结果；CI 步骤实际包含原生入站测试与之前所有 E2E/备份/告警演练。
-- `v1.1.1` tag 与 Release workflow 结果见仓库 Tag/Releases 页面（发布后由 `docs/RELEASE_NOTES_v1.1.1.md` 生成）。
+- `v1.1.1` tag 已推送；Release workflow run <https://github.com/lazyseacow/aster-ai-helpdesk/actions/runs/50209444202> completed/success，GitHub Release 已创建：<https://github.com/lazyseacow/aster-ai-helpdesk/releases/tag/v1.1.1>。
