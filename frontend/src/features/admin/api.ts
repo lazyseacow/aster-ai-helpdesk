@@ -153,7 +153,7 @@ export const adminApi = {
   webhookDeliveries: (params: { webhook_id?: string; limit?: number } = {}) =>
     request<{ items: WebhookDelivery[]; total: number }>(`/admin/webhook-deliveries${qs(params)}`),
   channels: () => request<{ items: ChannelIntegration[]; total: number }>('/admin/channels'),
-  createChannel: (input: { name: string; channel_type: 'email' | 'im' | 'webhook' | 'dingtalk' | 'feishu' | 'wecom'; reply_url?: string; provider_secret?: string; provider_verify_token?: string; provider_encrypt_key?: string; provider_corp_id?: string }) =>
+  createChannel: (input: { name: string; channel_type: 'email' | 'im' | 'webhook' | 'dingtalk' | 'feishu' | 'wecom'; reply_url?: string; provider_secret?: string; provider_verify_token?: string; provider_encrypt_key?: string; provider_corp_id?: string; connection_mode?: 'http' | 'stream'; provider_app_id?: string }) =>
     request<ChannelCreated>('/admin/channels', { method: 'POST', body: JSON.stringify(input) }),
   deleteChannel: (id: string) => request<{ ok: boolean }>(`/admin/channels/${id}`, { method: 'DELETE' }),
   teams: () => request<{ items: Team[]; total: number }>('/admin/teams'),

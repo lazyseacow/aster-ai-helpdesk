@@ -42,6 +42,7 @@
 - **渠道回复回调（SSRF/密钥）**：`reply_url` 与 Webhook 使用同一安全客户端（默认拒绝私网/回环/链路本地、解析时校验、禁止重定向、10s 超时）；生产必须保持 `CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES=false`，只有隔离 CI 的本地接收容器可临时为 true。回复负载包含客户对话内容与外部发件人 ID，回调网关必须验证 `X-Aster-Signature`/`X-Aster-Timestamp` 并妥善存储；渠道密钥明文存库（类似 Webhook secret），泄露后应删除重建渠道。outbox 重试 5 次后标记 failed，需通过日志/指标排查，当前无管理端 outbox 页面。
 - **企业 IM 机器人密钥**：`provider_secret`（钉钉/飞书加签 Secret）与渠道 `secret` 一样明文存数据库但不在列表/日志/API 响应回显；`reply_url` 应使用官方 HTTPS Webhook 地址，生产保持禁止私网回调。群机器人消息会包含人工回复正文及可能的外部会话/客户上下文，发送到第三方平台前需确认企业数据合规；当前未实现附件、富文本、@提醒、卡片与投递回执。
 - **企业 IM 原生入站验签/解密**：飞书路由校验 `X-Lark-Signature` 与 Verify Token 后 AES 解密，钉钉路由校验毫秒时间戳（±1h）与 outgoing `sign`，企微路由校验 SHA1 签名、AES-CBC 解密并可选校验 CorpID；未配置密钥的渠道返回配置错误、拒绝明文绕过；错误签名 401。`provider_verify_token/provider_encrypt_key/provider_corp_id` 创建后不回显。原生回调仍要求公网 HTTPS 可达（或企业内网隧道）；不在本代码内终止 TLS，需由反向代理提供 HTTPS。
+- **IM SDK 长连接**：stream 模式使用渠道 `provider_app_id` + `provider_secret` 主动向钉钉/飞书/企微官方 WebSocket 端点发起 TLS 连接，不开放公网入站回调；凭据存数据库、列表/日志不回显，需防止数据库/备份泄露。长连接只负责入站收消息，人工回复仍通过 outbox + `reply_url` 发送；如未配置 `reply_url`，回复不会回传到 IM。SDK 自动重连，需监控日志中的认证失败/断线；当前未用真实企业凭据验证云端握手。
 
 ## 安全更新注意事项
 

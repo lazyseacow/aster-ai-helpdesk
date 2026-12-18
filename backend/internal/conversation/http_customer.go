@@ -27,6 +27,7 @@ type Handler struct {
 	events              EventEmitter
 	channelAllowPrivate bool
 	channelClient       *http.Client
+	streamManager       *channelStreamManager
 }
 
 // EventEmitter is implemented by the webhook module. Emission is best-effort:

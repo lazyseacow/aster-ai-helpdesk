@@ -142,6 +142,7 @@ func main() {
 	convHandler.StartExportWorker(workerCtx, cfg.ExportPollInterval)
 	convHandler.StartSLAWorker(workerCtx, cfg.SLAPollInterval)
 	convHandler.StartChannelOutboxWorker(workerCtx, cfg.ChannelOutboxPollInterval)
+	convHandler.StartChannelStreamWorkers(workerCtx, cfg.ChannelStreamReconcileInterval)
 	faqHandler.SetEventPublisher(webhookSvc)
 	idHandler := identity.NewHandler(cfg, idRepo, rdb)
 	analyticsHandler := analytics.NewHandler(analytics.NewRepository(db, convRepo), cfg.Location)

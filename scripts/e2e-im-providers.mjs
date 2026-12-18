@@ -68,6 +68,10 @@ async function main() {
     if (run.status !== 0) throw new Error(`receiver start failed: ${(run.stderr || '').slice(0, 500)}`);
     await new Promise((r) => setTimeout(r, 1500));
     check((await admin.post('/api/admin/auth/login', { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).status === 200, '管理员登录');
+    const streamCfg = await admin.post('/api/admin/channels', { name: `长连接配置 ${Date.now()}`, channel_type: 'feishu', connection_mode: 'stream', provider_app_id: 'cli_stream_test', provider_secret: 'stream-secret-test' });
+    const streamCh = streamCfg.data?.channel;
+    check(streamCfg.status === 201 && streamCh?.connection_mode === 'stream' && streamCh?.provider_app_id === 'cli_stream_test' && !('secret' in streamCh) && !('provider_secret' in streamCh), '可创建 WebSocket/Stream 长连接配置渠道且不回显密钥');
+    if (streamCh?.id) await admin.del(`/api/admin/channels/${streamCh.id}`);
     const suffix = Date.now();
     const providers = [
       { type: 'dingtalk', secret: `ding-secret-${suffix}` },

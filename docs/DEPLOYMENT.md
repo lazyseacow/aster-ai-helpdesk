@@ -355,6 +355,7 @@ docker compose ps && curl -fsS http://127.0.0.1:8088/api/health
 - `012_channel_outbound.sql` 为渠道增加可选 `reply_url` 与 `channel_outbox`（RLS）；人工回复异步签名回调网关，最多 5 次重试。`CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES` 生产必须 false，`CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS` 默认 2。
 - `013_im_providers.sql` 扩展渠道类型 `dingtalk/feishu/wecom` 并增加 `provider_secret`（机器人加签 Secret）；出站按官方群机器人文本 Webhook 协议发送。
 - `014_im_native_inbound.sql` 增 `provider_verify_token/provider_encrypt_key/provider_corp_id`，支持 `/api/channels/inbound/{id}/feishu|dingtalk|wecom` 原生事件回调（飞书 challenge/加密事件、钉钉 outgoing、企微 AES XML/echostr）。仍可继续使用通用签名网关。
+- `015_im_stream_mode.sql` 增 `connection_mode`（http/stream）与 `provider_app_id`；stream 模式由官方 SDK 长连接接收钉钉/飞书/企微消息。`CHANNEL_STREAM_RECONCILE_SECONDS`（默认 15）控制渠道增删/凭据变化对账；长连接凭据为 `provider_app_id` + `provider_secret`。
 - `SLA_POLL_INTERVAL_SECONDS`（默认 5）控制 SLA 逾期扫描；订阅 `sla.breached` Webhook 后可在 `/api/admin/webhook-deliveries` 验证。SLA 通知只入队 Webhook，不直接发邮件/IM。
 - 托管 PostgreSQL 若不允许迁移账号执行 `CREATE ROLE`/`SET ROLE`，需由 DBA 预先创建 NOLOGIN 的 `aster_app`，按 `008_workspace_app_role.sql` 授予 public schema 的 DML/序列权限与默认权限，并确保应用连接账号可 `SET ROLE aster_app`；缺少该角色或仍用 superuser 执行应用查询会绕过 RLS，隔离不成立。
 - 回滚：`git checkout <上一个稳定 tag>` 后 `docker compose up -d --build`；若新版本包含不可逆数据变更，使用升级前的备份恢复；

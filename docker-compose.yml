@@ -42,7 +42,7 @@ services:
     build:
       context: ./backend
       args:
-        VERSION: ${APP_VERSION:-1.1.1}
+        VERSION: ${APP_VERSION:-1.1.2}
         COMMIT: ${APP_COMMIT:-unknown}
         BUILD_DATE: ${APP_BUILD_DATE:-unknown}
     environment:
@@ -90,6 +90,7 @@ services:
       WEBHOOK_ALLOW_PRIVATE_ADDRESSES: ${WEBHOOK_ALLOW_PRIVATE_ADDRESSES:-false}
       CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES: ${CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES:-false}
       CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS: ${CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS:-2}
+      CHANNEL_STREAM_RECONCILE_SECONDS: ${CHANNEL_STREAM_RECONCILE_SECONDS:-15}
     depends_on:
       postgres:
         condition: service_healthy

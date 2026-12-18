@@ -10,11 +10,11 @@ import (
 	"aster-ai-helpdesk/internal/platform/database"
 )
 
-const channelCols = `id::text, name, channel_type, COALESCE(reply_url, ''), is_active, created_at, updated_at`
+const channelCols = `id::text, name, channel_type, COALESCE(reply_url, ''), COALESCE(connection_mode, 'http'), COALESCE(provider_app_id, ''), is_active, created_at, updated_at`
 
 func scanChannel(row interface{ Scan(...any) error }) (ChannelIntegration, error) {
 	var c ChannelIntegration
-	err := row.Scan(&c.ID, &c.Name, &c.ChannelType, &c.ReplyURL, &c.IsActive, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.Name, &c.ChannelType, &c.ReplyURL, &c.ConnectionMode, &c.ProviderAppID, &c.IsActive, &c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
@@ -43,15 +43,15 @@ func newChannelSecret() (string, error) {
 	return "chsec_" + hex.EncodeToString(b[:]), nil
 }
 
-func (s *Repository) CreateChannel(ctx context.Context, name, channelType, replyURL, providerSecret, verifyToken, encryptKey, corpID, createdBy string) (ChannelIntegration, string, error) {
+func (s *Repository) CreateChannel(ctx context.Context, name, channelType, replyURL, providerSecret, verifyToken, encryptKey, corpID, connectionMode, providerAppID, createdBy string) (ChannelIntegration, string, error) {
 	secret, err := newChannelSecret()
 	if err != nil {
 		return ChannelIntegration{}, "", err
 	}
 	c, err := scanChannel(s.db.Pool(ctx).QueryRow(ctx, `
-		INSERT INTO channel_integrations (name, channel_type, reply_url, provider_secret, provider_verify_token, provider_encrypt_key, provider_corp_id, secret, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::uuid)
-		RETURNING `+channelCols, name, channelType, replyURL, providerSecret, verifyToken, encryptKey, corpID, secret, createdBy))
+		INSERT INTO channel_integrations (name, channel_type, reply_url, provider_secret, provider_verify_token, provider_encrypt_key, provider_corp_id, connection_mode, provider_app_id, secret, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::uuid)
+		RETURNING `+channelCols, name, channelType, replyURL, providerSecret, verifyToken, encryptKey, corpID, connectionMode, providerAppID, secret, createdBy))
 	if err != nil {
 		return ChannelIntegration{}, "", err
 	}
@@ -75,9 +75,9 @@ func (s *Repository) GetChannelForInbound(ctx context.Context, id string) (Chann
 	var c ChannelIntegration
 	var secret, workspaceID string
 	err := s.db.System(ctx).QueryRow(ctx, `
-		SELECT id::text, name, channel_type, COALESCE(reply_url, ''), is_active, created_at, updated_at, secret, workspace_id::text
+		SELECT id::text, name, channel_type, COALESCE(reply_url, ''), COALESCE(connection_mode, 'http'), COALESCE(provider_app_id, ''), is_active, created_at, updated_at, secret, workspace_id::text
 		FROM channel_integrations WHERE id = $1::uuid`, id).
-		Scan(&c.ID, &c.Name, &c.ChannelType, &c.ReplyURL, &c.IsActive, &c.CreatedAt, &c.UpdatedAt, &secret, &workspaceID)
+		Scan(&c.ID, &c.Name, &c.ChannelType, &c.ReplyURL, &c.ConnectionMode, &c.ProviderAppID, &c.IsActive, &c.CreatedAt, &c.UpdatedAt, &secret, &workspaceID)
 	if err != nil {
 		if database.IsNoRows(err) {
 			return c, "", "", apperr.ErrNotFound
@@ -90,10 +90,10 @@ func (s *Repository) GetChannelForInbound(ctx context.Context, id string) (Chann
 func (s *Repository) GetChannelInboundConfig(ctx context.Context, id string) (ChannelInboundConfig, error) {
 	var cfg ChannelInboundConfig
 	err := s.db.System(ctx).QueryRow(ctx, `
-		SELECT id::text, name, channel_type, COALESCE(reply_url, ''), is_active, created_at, updated_at,
+		SELECT id::text, name, channel_type, COALESCE(reply_url, ''), COALESCE(connection_mode, 'http'), COALESCE(provider_app_id, ''), is_active, created_at, updated_at,
 		       secret, provider_secret, provider_verify_token, provider_encrypt_key, provider_corp_id, workspace_id::text
 		FROM channel_integrations WHERE id = $1::uuid`, id).
-		Scan(&cfg.Channel.ID, &cfg.Channel.Name, &cfg.Channel.ChannelType, &cfg.Channel.ReplyURL,
+		Scan(&cfg.Channel.ID, &cfg.Channel.Name, &cfg.Channel.ChannelType, &cfg.Channel.ReplyURL, &cfg.Channel.ConnectionMode, &cfg.Channel.ProviderAppID,
 			&cfg.Channel.IsActive, &cfg.Channel.CreatedAt, &cfg.Channel.UpdatedAt,
 			&cfg.Secret, &cfg.ProviderSecret, &cfg.VerifyToken, &cfg.EncryptKey, &cfg.CorpID, &cfg.WorkspaceID)
 	if err != nil {
@@ -103,6 +103,37 @@ func (s *Repository) GetChannelInboundConfig(ctx context.Context, id string) (Ch
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+type streamChannelConfig struct {
+	ID          string
+	WorkspaceID string
+	Name        string
+	ChannelType string
+	AppID       string
+	Secret      string
+	IsActive    bool
+}
+
+// ListStreamChannels is used only by the long-connection manager to reconcile
+// SDK clients across all workspaces. Credentials stay in-process.
+func (s *Repository) ListStreamChannels(ctx context.Context) ([]streamChannelConfig, error) {
+	rows, err := s.db.System(ctx).Query(ctx, `
+		SELECT id::text, workspace_id::text, name, channel_type, provider_app_id, provider_secret, is_active
+		FROM channel_integrations WHERE connection_mode = 'stream' ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]streamChannelConfig, 0, 4)
+	for rows.Next() {
+		var c streamChannelConfig
+		if err := rows.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.ChannelType, &c.AppID, &c.Secret, &c.IsActive); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // IngestChannelMessage maps an external thread/sender to a workspace guest and

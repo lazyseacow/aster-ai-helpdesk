@@ -28,6 +28,8 @@ type channelInput struct {
 	VerifyToken    string `json:"provider_verify_token"`
 	EncryptKey     string `json:"provider_encrypt_key"`
 	CorpID         string `json:"provider_corp_id"`
+	ConnectionMode string `json:"connection_mode"`
+	ProviderAppID  string `json:"provider_app_id"`
 }
 
 func (s *Handler) HandleAdminListChannels(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +57,11 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 	in.VerifyToken = strings.TrimSpace(in.VerifyToken)
 	in.EncryptKey = strings.TrimSpace(in.EncryptKey)
 	in.CorpID = strings.TrimSpace(in.CorpID)
+	in.ConnectionMode = strings.ToLower(strings.TrimSpace(in.ConnectionMode))
+	if in.ConnectionMode == "" {
+		in.ConnectionMode = "http"
+	}
+	in.ProviderAppID = strings.TrimSpace(in.ProviderAppID)
 	if n := utf8.RuneCountInString(in.Name); n < 1 || n > 80 {
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "渠道名称长度需为 1–80 个字符")
 		return
@@ -64,8 +71,20 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "channel_type 需为 email、im、webhook、dingtalk、feishu 或 wecom")
 		return
 	}
-	if providerType && in.ReplyURL == "" {
+	if in.ConnectionMode != "http" && in.ConnectionMode != "stream" {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "connection_mode 需为 http 或 stream")
+		return
+	}
+	if in.ConnectionMode == "stream" && !providerType {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "stream 长连接仅支持 dingtalk、feishu、wecom 渠道")
+		return
+	}
+	if providerType && in.ConnectionMode == "http" && in.ReplyURL == "" {
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "钉钉/飞书/企微渠道需填写机器人 Webhook URL（reply_url）")
+		return
+	}
+	if in.ConnectionMode == "stream" && (in.ProviderAppID == "" || in.ProviderSecret == "") {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "stream 模式需填写 provider_app_id 与 provider_secret（应用/机器人凭据）")
 		return
 	}
 	if len(in.ProviderSecret) > 500 {
@@ -82,7 +101,7 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	channel, secret, err := s.store.CreateChannel(r.Context(), in.Name, in.ChannelType, in.ReplyURL, in.ProviderSecret, in.VerifyToken, in.EncryptKey, in.CorpID, identity.CurrentUser(r).ID)
+	channel, secret, err := s.store.CreateChannel(r.Context(), in.Name, in.ChannelType, in.ReplyURL, in.ProviderSecret, in.VerifyToken, in.EncryptKey, in.CorpID, in.ConnectionMode, in.ProviderAppID, identity.CurrentUser(r).ID)
 	if err != nil {
 		httpx.WriteServiceError(w, err)
 		return

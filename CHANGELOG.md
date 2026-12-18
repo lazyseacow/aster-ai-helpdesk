@@ -2,9 +2,9 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，生产增量记录见 `docs/PRODUCTION_AUDIT_ROUND*.md`。
 
-## [1.1.1] - 2026-12-18
+## [1.1.2] - 2026-12-18
 
-这是 Aster 五项生产改造及企业 IM 原生入站回调整合版本，已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；远端 CI 记录见 `docs/evidence/remote-ci-v1.1.1.md`，v1.1.0 基础记录见 [remote-ci-v1.1.0.md](docs/evidence/remote-ci-v1.1.0.md)。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.1.md](docs/RELEASE_NOTES_v1.1.1.md)。
+这是 Aster 五项生产改造、企业 IM 原生入站回调与官方 SDK WebSocket/Stream 长连接的整合版本，已推送至 `https://github.com/lazyseacow/aster-ai-helpdesk`；远端 CI 记录见 `docs/evidence/remote-ci-v1.1.2.md`，历史记录见 [remote-ci-v1.1.1.md](docs/evidence/remote-ci-v1.1.1.md) / [remote-ci-v1.1.0.md](docs/evidence/remote-ci-v1.1.0.md)。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.2.md](docs/RELEASE_NOTES_v1.1.2.md)。
 
 ### Added
 
@@ -14,6 +14,7 @@
 - **可观测性**：持久化消息用量/成本/阶段耗时、usage API/页面、真实 p95 直方图、队列积压 gauge、Prometheus 规则、Alertmanager 通知演练。
 - **人工协作与 SLA**：团队/成员、工单团队/个人分配、默认 SLA 首响/解决时限、动态逾期标记、`sla.breached` Webhook 通知与每阶段去重。
 - **外部渠道入站与回复**：`email` / `im` / `webhook` 网关签名入站、±5 分钟时间戳窗口、HMAC 校验、外部消息 ID 幂等、外部发件人/会话映射、入站即进入人工队列；可选 `reply_url` 将人工回复经持久化 outbox 异步签名回调网关（退避重试、去重）；`dingtalk` / `feishu` / `wecom` 官方群机器人 Webhook 文本发送与钉钉/飞书加签。
+- **官方 IM SDK 长连接**：渠道 `connection_mode=stream` 时，服务端按渠道凭据启动长连接客户端：钉钉官方 `open-dingtalk/dingtalk-stream-sdk-go`、飞书官方 `larksuite/oapi-sdk-go/v3/ws`、企微智能机器人 `go-sphere/wecom-aibot-go-sdk`（官方 Node SDK 的 Go 复刻）；自动重连/增删渠道对账，收到文本消息统一进入外部渠道会话/人工队列。
 - **发布工程**：`VERSION`、`/api/version` 构建信息、Docker build args、Go 覆盖率门禁（≥20%）、PR/Issue 模板、tag 发布 workflow、`docs/RELEASE_NOTES_v1.1.0.md`。
 
 ### Changed
