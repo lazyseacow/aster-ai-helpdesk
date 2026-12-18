@@ -25,4 +25,4 @@
 ## 备注
 
 - 长连接代码已通过官方 SDK 编译与 CI 构建；**未使用真实企业凭据进行云端握手/消息收发**，因此只能确认构建、配置 API、密钥不回显、对账/取消逻辑单测与既有 E2E，不构成真实钉钉/飞书/企微云端验收。
-- Release workflow 由 `v1.1.2` tag 触发；发布记录见 GitHub Releases。
+- Release workflow 由 `v1.1.2` tag 触发：run <https://github.com/lazyseacow/aster-ai-helpdesk/actions/runs/50212073342> completed/success；GitHub Release 已创建：<https://github.com/lazyseacow/aster-ai-helpdesk/releases/tag/v1.1.2>。
