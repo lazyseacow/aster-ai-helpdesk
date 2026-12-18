@@ -30,7 +30,7 @@
 
 ### Known limitations
 
-- 真实 SMTP/IMAP、飞书/企微等 provider SDK 协议适配与投递回执未实现；当前支持通用签名网关的入站与回复回调 outbox。
+- 钉钉/飞书/企微已支持官方群机器人 Webhook 文本发送与加签；但企业自建应用原生入站回调、SMTP/IMAP 直接收发、附件/富文本/卡片与投递回执未实现。
 - SLA 通知仅到 Webhook outbox，没有自动升级、邮件/IM 直发、预警阈值或 `aster_sla_*` 指标。
 - 导出 payload 存 PostgreSQL JSONB，尚未对象存储/分片流式；worker 多副本大 backlog 未压测。
 - 前端登录/注册表单已支持工作区 slug 并记忆选择；管理端「集成与 API」可管理入站渠道，「团队与审计」可管理团队/成员与默认 SLA；尚无顶栏工作区切换器与租户配额；每个用户仍属单一工作区。

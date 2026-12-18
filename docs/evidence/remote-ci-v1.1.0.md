@@ -25,6 +25,7 @@
 ## 备注
 
 - 该仓库同时启用了 Dependabot；它自动开的 PR 会各自触发 CI，部分早期 PR run 失败/重跑属于依赖升级分支，不是 `main` 的交付提交。此处记录的是 `main` push run。
+- 发布：tag `v1.1.0`（指向 `daeda61`，含远端 CI 证据文档）已推送；Release workflow run <https://github.com/lazyseacow/aster-ai-helpdesk/actions/runs/50207003030> completed/success，GitHub Release 已创建：<https://github.com/lazyseacow/aster-ai-helpdesk/releases/tag/v1.1.0>。
 - CI 使用 `CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES=true` 仅用于隔离 job 内启动本地 receiver 容器验证签名回调/钉钉飞书企微协议；生产默认 false。
 - Release workflow（`.github/workflows/release.yml`）由 `v*` tag 触发；记录见 GitHub Releases/Tags 页面。
 - 本文件由 GitHub Actions API 的公开运行结果核对写入；没有编造日志行号或未执行的检查。

@@ -13,7 +13,7 @@
    - `DATA_EXPORT_POLL_INTERVAL_SECONDS=2`
    - `SLA_POLL_INTERVAL_SECONDS=5`
    - `APP_VERSION=1.1.0`、`APP_COMMIT`、`APP_BUILD_DATE`（镜像构建信息）
-4. 升级会按顺序应用迁移 001→011。旧数据归入默认工作区 `default`；旧 JWT 缺少 workspace claim 时按默认工作区处理，重新登录获得新 claim。
+4. 升级会按顺序应用迁移 001→013。旧数据归入默认工作区 `default`；旧 JWT 缺少 workspace claim 时按默认工作区处理，重新登录获得新 claim。
 
 ## 升级步骤
 
@@ -56,7 +56,7 @@ curl -fsS http://127.0.0.1:18088/api/version
 
 ### 5. 渠道、人工 SLA 与发布工程
 
-- 迁移 010/011：团队/成员/默认 SLA（首响 60 分钟/解决 240 分钟，新工作区自动种默认策略）；工单团队/个人分配、动态首响/解决逾期。
+- 迁移 010–013：团队/成员/默认 SLA（首响 60 分钟/解决 240 分钟，新工作区自动种默认策略）；工单团队/个人分配、动态首响/解决逾期；入站渠道、回复 outbox、钉钉/飞书/企微机器人类型与签名密钥。
 - 入站渠道：管理员创建 `email/im/webhook` 绑定，一次返回密钥；`POST /api/channels/inbound/{id}` 时间戳+HMAC 校验、外部消息 ID 幂等、外部发件人/会话映射、入站即建人工工单并按默认 SLA 计时。
 - 出站回复：渠道可选 `reply_url`；人工回复与消息同事务写入 `channel_outbox`，worker 2 秒轮询签名 POST `channel.reply` 到网关，2xx 标记 sent，失败 10s×attempt 退避最多 5 次；默认拒绝私网/回环回调。
 - 企业 IM 机器人：渠道类型支持 `dingtalk` / `feishu` / `wecom`，按官方群机器人 Webhook 文本协议发送人工回复；钉钉毫秒 timestamp 加签、飞书 timestamp/sign 加签、企微无签名；可填 `provider_secret`（列表不回显）。仅文本消息；provider 原生入站回调未实现。
@@ -78,7 +78,7 @@ curl -fsS http://127.0.0.1:18088/api/version
 | Go build / vet / test | 通过，89 个顶层测试函数 |
 | Go 覆盖率门禁 | 20.6%（阈值 20%） |
 | 前端 test / build | 15 tests 通过；`tsc --noEmit && vite build` 通过 |
-| 迁移 | 001→011 在现有数据卷应用成功 |
+| 迁移 | 001→013 在现有数据卷应用成功 |
 | 备份恢复 | 30 张表行数一致，合计 2358 行，`schema_migrations=13` |
 
 ## 回滚
@@ -89,14 +89,14 @@ curl -fsS http://127.0.0.1:18088/api/version
 ## 已知问题与未完成项
 
 - **远端 CI**：已推送 `main`（`afb75c3` 基线、`c723ff0` 企业 IM 机器人提交），两次 push CI 均全绿（Backend/Frontend/Docker builds/API integration，含新增渠道与 SLA E2E）；记录见 `docs/evidence/remote-ci-v1.1.0.md`。Release workflow 需要推送 tag 触发；本次会话已创建并推送 `v1.1.0` tag（见仓库 Releases/Tags）。
-- **真实 provider 协议适配未完成**：当前支持通用签名网关的入站与人工回复回调 outbox，但没有直接 SMTP/IMAP 或飞书/企微 SDK、附件/富文本/投递回执；入站后进入人工队列，不自动 AI 回复。
+- **企业 IM 边界**：钉钉/飞书/企微已支持官方群机器人 Webhook 文本发送与加签；但没有内置企业自建应用原生入站回调（飞书加密事件、钉钉 outgoing、企微 AES XML/长连接），入站需经通用签名网关；无附件/富文本/@提醒/卡片/投递回执，入站后进入人工队列，不自动 AI 回复。
 - **SLA 通知边界**：仅 Webhook outbox；无预警阈值、自动升级、直发邮件/IM、`aster_sla_*` 指标；先标记后入队，崩溃窗口可能丢一次通知。
 - **前端边界**：客户/管理员登录与注册已支持工作区 slug 输入并记住选择（切换需重新登录/重新加载，暂无顶栏切换器）；管理端「集成与 API」支持创建/删除入站渠道，「团队与审计」支持团队/成员与默认 SLA 管理，HandoffsPage 展示团队/逾期标记；尚无顶栏工作区切换器与租户配额。浏览器 UI 交互未自动化。
 - **租户边界**：每个用户单一工作区，无跨区成员/邀请/切换、无租户配额/按租户计费。
 - **导出规模**：JSONB 存 PostgreSQL，大账号未对象存储/分片流式压测；worker 多副本大 backlog 未压测。
 - **验证缺口**：未做真实浏览器下载点击/渠道/团队/SLA 管理 UI 交互测试；未做高并发/大数据量保留期清理压测；race 仅 CI 配置未本机运行（无 gcc）。
 
-## 发布流程（具备 remote 后）
+## 发布流程（已用于 v1.1.0）
 
 ```bash
 git add -A && git commit -m "release: v1.1.0"
