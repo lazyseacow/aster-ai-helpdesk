@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"aster-support/internal/platform/realtime"
+	"aster-ai-helpdesk/internal/platform/realtime"
 )
 
 const (

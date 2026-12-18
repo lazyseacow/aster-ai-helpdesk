@@ -80,7 +80,7 @@ func TestWireMessageRoundTrip(t *testing.T) {
 	// as a wireMessage, decoded, then handed to local subscribers only.
 	payload, err := json.Marshal(wireMessage{
 		Topic: ConversationTopic("c9"),
-		Event: Event{Type: EventDelta, ConversationID: "c9", Delta: "退款"},
+		Event: Event{Type: EventDelta, ConversationID: "c9", Delta: "您好"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestWireMessageRoundTrip(t *testing.T) {
 
 	select {
 	case ev := <-sub.Events():
-		if ev.Type != EventDelta || ev.Delta != "退款" || ev.ConversationID != "c9" {
+		if ev.Type != EventDelta || ev.Delta != "您好" || ev.ConversationID != "c9" {
 			t.Fatalf("unexpected bridged event: %+v", ev)
 		}
 	default:

@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"aster-support/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/database"
 )
 
 // Outbox operations for the FAQ vector index.
@@ -26,9 +26,10 @@ type FAQOutboxItem struct {
 
 // FAQSyncStats summarises the pending vector sync queue (for health reporting).
 type FAQSyncStats struct {
-	Pending   int
-	Failing   int
-	LastError string
+	Pending       int
+	Failing       int
+	LastError     string
+	OldestSeconds float64
 }
 
 // enqueueFAQOutboxTx upserts the pending sync task inside the caller's FAQ
@@ -52,7 +53,7 @@ func enqueueFAQOutboxTx(ctx context.Context, tx pgx.Tx, faqID, op string) error 
 // EnqueueFAQOutbox schedules a vector sync task outside an FAQ mutation
 // (used by reconciliation to repair drift).
 func (s *Repository) EnqueueFAQOutbox(ctx context.Context, faqID, op string) error {
-	_, err := s.db.Pool().Exec(ctx, `
+	_, err := s.db.Pool(ctx).Exec(ctx, `
 		INSERT INTO faq_vector_outbox (faq_id, op, revision, attempts, next_retry_at, last_error, created_at, updated_at)
 		VALUES ($1::uuid, $2, 1, 0, now(), '', now(), now())
 		ON CONFLICT (faq_id) DO UPDATE SET
@@ -67,7 +68,7 @@ func (s *Repository) EnqueueFAQOutbox(ctx context.Context, faqID, op string) err
 
 func (s *Repository) GetFAQOutboxItem(ctx context.Context, faqID string) (FAQOutboxItem, bool, error) {
 	var it FAQOutboxItem
-	err := s.db.Pool().QueryRow(ctx, `
+	err := s.db.Pool(ctx).QueryRow(ctx, `
 		SELECT faq_id::text, op, revision, attempts, last_error
 		FROM faq_vector_outbox WHERE faq_id = $1::uuid`, faqID).
 		Scan(&it.FAQID, &it.Op, &it.Revision, &it.Attempts, &it.LastError)
@@ -85,7 +86,7 @@ func (s *Repository) ListDueFAQOutbox(ctx context.Context, limit int) ([]FAQOutb
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.db.Pool().Query(ctx, `
+	rows, err := s.db.Pool(ctx).Query(ctx, `
 		SELECT faq_id::text, op, revision, attempts, last_error
 		FROM faq_vector_outbox
 		WHERE next_retry_at <= now()
@@ -109,7 +110,7 @@ func (s *Repository) ListDueFAQOutbox(ctx context.Context, limit int) ([]FAQOutb
 // CompleteFAQOutbox removes the task only when it is still the same revision,
 // so a newer write enqueued while the task was being processed is never lost.
 func (s *Repository) CompleteFAQOutbox(ctx context.Context, faqID string, revision int64) (bool, error) {
-	tag, err := s.db.Pool().Exec(ctx, `DELETE FROM faq_vector_outbox WHERE faq_id = $1::uuid AND revision = $2`, faqID, revision)
+	tag, err := s.db.Pool(ctx).Exec(ctx, `DELETE FROM faq_vector_outbox WHERE faq_id = $1::uuid AND revision = $2`, faqID, revision)
 	if err != nil {
 		return false, err
 	}
@@ -121,7 +122,7 @@ func (s *Repository) FailFAQOutbox(ctx context.Context, faqID string, revision i
 	if len(errMsg) > 500 {
 		errMsg = errMsg[:500]
 	}
-	_, err := s.db.Pool().Exec(ctx, `
+	_, err := s.db.Pool(ctx).Exec(ctx, `
 		UPDATE faq_vector_outbox
 		SET attempts = attempts + 1, next_retry_at = $4, last_error = $3, updated_at = now()
 		WHERE faq_id = $1::uuid AND revision = $2`,
@@ -133,18 +134,19 @@ func (s *Repository) FailFAQOutbox(ctx context.Context, faqID string, revision i
 // have failed at least once, and the most recent error message.
 func (s *Repository) FAQOutboxStats(ctx context.Context) (FAQSyncStats, error) {
 	var st FAQSyncStats
-	err := s.db.Pool().QueryRow(ctx, `
+	err := s.db.System(ctx).QueryRow(ctx, `
 		SELECT COUNT(*),
 		       COUNT(*) FILTER (WHERE attempts > 0),
-		       COALESCE((SELECT last_error FROM faq_vector_outbox WHERE last_error <> '' ORDER BY updated_at DESC LIMIT 1), '')
-		FROM faq_vector_outbox`).Scan(&st.Pending, &st.Failing, &st.LastError)
+		       COALESCE((SELECT last_error FROM faq_vector_outbox WHERE last_error <> '' ORDER BY updated_at DESC LIMIT 1), ''),
+		       COALESCE(EXTRACT(EPOCH FROM now() - MIN(created_at)), 0)
+		FROM faq_vector_outbox`).Scan(&st.Pending, &st.Failing, &st.LastError, &st.OldestSeconds)
 	return st, err
 }
 
 // SnapshotFAQOutbox captures the current outbox revisions so a full reindex can
 // clear only the tasks its snapshot actually covered.
 func (s *Repository) SnapshotFAQOutbox(ctx context.Context) (map[string]int64, error) {
-	rows, err := s.db.Pool().Query(ctx, `SELECT faq_id::text, revision FROM faq_vector_outbox`)
+	rows, err := s.db.Pool(ctx).Query(ctx, `SELECT faq_id::text, revision FROM faq_vector_outbox`)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +169,7 @@ func (s *Repository) CompleteFAQOutboxSnapshot(ctx context.Context, snapshot map
 	if len(snapshot) == 0 {
 		return nil
 	}
-	tx, err := s.db.Pool().Begin(ctx)
+	tx, err := s.db.Pool(ctx).Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -184,7 +186,7 @@ func (s *Repository) CompleteFAQOutboxSnapshot(ctx context.Context, snapshot map
 // an empty string when no index has been recorded yet.
 func (s *Repository) GetFAQIndexFingerprint(ctx context.Context) (string, error) {
 	var fp string
-	err := s.db.Pool().QueryRow(ctx, `SELECT fingerprint FROM faq_index_state WHERE id = 1`).Scan(&fp)
+	err := s.db.Pool(ctx).QueryRow(ctx, `SELECT fingerprint FROM faq_index_state WHERE id = 1`).Scan(&fp)
 	if err != nil {
 		if database.IsNoRows(err) {
 			return "", nil
@@ -195,8 +197,8 @@ func (s *Repository) GetFAQIndexFingerprint(ctx context.Context) (string, error)
 }
 
 func (s *Repository) SetFAQIndexFingerprint(ctx context.Context, fp string) error {
-	_, err := s.db.Pool().Exec(ctx, `
+	_, err := s.db.Pool(ctx).Exec(ctx, `
 		INSERT INTO faq_index_state (id, fingerprint, updated_at) VALUES (1, $1, now())
-		ON CONFLICT (id) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, updated_at = now()`, fp)
+		ON CONFLICT (workspace_id, id) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, updated_at = now()`, fp)
 	return err
 }

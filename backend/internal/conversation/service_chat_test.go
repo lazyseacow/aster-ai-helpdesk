@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"aster-support/internal/platform/ai"
-	"aster-support/internal/platform/config"
+	"aster-ai-helpdesk/internal/platform/ai"
+	"aster-ai-helpdesk/internal/platform/config"
 )
 
 type countingLLM struct{ classifyCalls int }
@@ -14,7 +14,7 @@ func (c *countingLLM) Name() string { return "openai:test" }
 
 func (c *countingLLM) ClassifyIntent(_ context.Context, _ []ai.Message, text string) (ai.IntentResult, error) {
 	c.classifyCalls++
-	return ai.IntentResult{Intent: ai.IntentOrderQuery, Confidence: 0.8, Reason: "llm", SearchQuery: text}, nil
+	return ai.IntentResult{Intent: "question", Confidence: 0.8, Reason: "llm", SearchQuery: text}, nil
 }
 
 func (c *countingLLM) Answer(_ context.Context, _ ai.AnswerRequest) (ai.AnswerResult, error) {
@@ -28,14 +28,14 @@ func newTestService(fast bool) (*Service, *countingLLM) {
 
 func TestClassifyFastPathSkipsLLMForStrongSignal(t *testing.T) {
 	svc, llm := newTestService(true)
-	res, fast, err := svc.classify(context.Background(), nil, "退款多久能到账？")
+	res, fast, err := svc.classify(context.Background(), nil, "系统一直报错，无法使用")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !fast {
 		t.Fatal("strong-signal message should take the fast path")
 	}
-	if res.Intent != ai.IntentRefund || res.SearchQuery != "退款多久能到账？" {
+	if res.Intent != "issue" || res.SearchQuery != "系统一直报错，无法使用" {
 		t.Fatalf("unexpected fast-path result: %+v", res)
 	}
 	if llm.classifyCalls != 0 {
@@ -45,8 +45,8 @@ func TestClassifyFastPathSkipsLLMForStrongSignal(t *testing.T) {
 
 func TestClassifyFollowUpStillUsesLLM(t *testing.T) {
 	svc, llm := newTestService(true)
-	history := []ai.Message{{Role: "user", Content: "我昨天申请了退款，钱什么时候能到账？"}}
-	res, fast, err := svc.classify(context.Background(), history, "那用银行卡呢？")
+	history := []ai.Message{{Role: "user", Content: "系统一直报错，无法使用"}}
+	res, fast, err := svc.classify(context.Background(), history, "那用别的办法呢？")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestClassifyFollowUpStillUsesLLM(t *testing.T) {
 
 func TestClassifyFastPathCanBeDisabled(t *testing.T) {
 	svc, llm := newTestService(false)
-	_, fast, err := svc.classify(context.Background(), nil, "退款多久能到账？")
+	_, fast, err := svc.classify(context.Background(), nil, "系统一直报错，无法使用")
 	if err != nil {
 		t.Fatal(err)
 	}

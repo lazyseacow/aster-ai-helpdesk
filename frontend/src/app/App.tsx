@@ -1,20 +1,25 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { ToastProvider } from '../shared/providers/ToastContext';
-import { AuthProvider } from '../features/auth';
-import { AuthModal } from '../features/auth';
+import { AuthProvider, AuthModal, workspaceQuery } from '../features/auth';
 import { UserLayout } from './UserLayout';
 import { ChatPage } from '../features/conversation/ChatPage';
 import { HistoryPage } from '../features/conversation/HistoryPage';
+import { configureProfile } from '../features/conversation/meta';
+import type { MetaResponse } from '../features/conversation/types';
+import { request } from '../shared/http';
 
 // The admin console is a separate application: its own entry, auth session and
 // bundle. Customer code never links to it and never loads it.
 const AdminApp = lazy(() => import('./AdminApp').then((m) => ({ default: m.AdminApp })));
+const EmbedChatPage = lazy(() =>
+  import('../features/embed/EmbedChatPage').then((m) => ({ default: m.EmbedChatPage })),
+);
 
 const TITLES: Record<string, string> = {
-  '/': '在线咨询 · Aster 智能客服',
-  '/history': '我的对话 · Aster 智能客服',
+  '/': '在线咨询 · Aster AI Helpdesk',
+  '/history': '我的对话 · Aster AI Helpdesk',
 };
 
 function RouteFallback() {
@@ -29,7 +34,7 @@ function RouteFallback() {
 function TitleSync() {
   const { pathname } = useLocation();
   useEffect(() => {
-    document.title = TITLES[pathname] || 'Aster · 智能客服 Agent';
+    document.title = TITLES[pathname] || 'Aster AI Helpdesk';
   }, [pathname]);
   return null;
 }
@@ -51,11 +56,33 @@ function CustomerApp() {
 }
 
 export default function App() {
+  const [profileReady, setProfileReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    request<MetaResponse>('/meta' + workspaceQuery())
+      .then((meta) => {
+        if (!cancelled) configureProfile(meta.profile);
+      })
+      .catch(() => {
+        // The built-in generic profile remains usable when metadata is briefly unavailable.
+      })
+      .finally(() => {
+        if (!cancelled) setProfileReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!profileReady) return <RouteFallback />;
+
   return (
     <ToastProvider>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/admin/*" element={<AdminApp />} />
+          <Route path="/embed" element={<EmbedChatPage />} />
           <Route path="*" element={<CustomerApp />} />
         </Routes>
       </Suspense>

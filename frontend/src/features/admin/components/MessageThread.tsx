@@ -62,10 +62,20 @@ function MessageRow({ message }: { message: Message }) {
         {refs.length > 0 && (
           <div className="mt-2.5 space-y-1">
             {refs.map((r, i) => (
-              <div key={`${r.faq_id}-${i}`} className="flex items-center gap-2 font-mono text-[10.5px] text-ink-400">
-                <CornerDownRight className="h-3 w-3 shrink-0 text-ink-300" strokeWidth={1.9} />
-                <span className="truncate text-ink-500">{r.question}</span>
-                <span className="ml-auto shrink-0 font-medium text-brand-600">{r.score.toFixed(2)}</span>
+              <div key={`${r.faq_id}-${i}`} className="rounded-lg border border-sand-200/70 px-2 py-1.5 text-[10.5px] text-ink-400">
+                <div className="flex items-center gap-2 font-mono">
+                  <CornerDownRight className="h-3 w-3 shrink-0 text-ink-300" strokeWidth={1.9} />
+                  <span className="truncate text-ink-500">{r.question}</span>
+                  {r.version ? <span className="shrink-0 text-ink-300">v{r.version}</span> : null}
+                  <span className="ml-auto shrink-0 font-medium text-brand-600">{r.score.toFixed(2)}</span>
+                </div>
+                {r.source_title && (
+                  <p className="mt-1 pl-5 text-[10px] font-medium text-ink-400">
+                    来源：{r.source_title}
+                    {r.chunk_id ? ` · 分块 ${r.chunk_id.slice(0, 8)}` : ''}
+                  </p>
+                )}
+                {r.answer_excerpt && <p className="mt-1 pl-5 leading-relaxed text-ink-400">{r.answer_excerpt}</p>}
               </div>
             ))}
           </div>

@@ -18,17 +18,17 @@ func TestCleanLexicalQueryRemovesConversationalFiller(t *testing.T) {
 }
 
 func TestNormalizeSearchTextFoldsVariantsAndWidth(t *testing.T) {
-	got := normalizeSearchText("登陆  优惠卷  ＡＰＰ")
-	if got != "登录  优惠券  app" {
+	got := normalizeSearchText("登陆  帐号  ＡＰＰ")
+	if got != "登录  账号  app" {
 		t.Fatalf("normalizeSearchText(...) = %q", got)
 	}
 }
 
 func TestLexicalQueryTermsAddsLowWeightCanonicalAlias(t *testing.T) {
-	terms := lexicalQueryTerms("钱什么时候能退回来")
+	terms := lexicalQueryTerms("客服电话是多少")
 	found := false
 	for _, term := range terms {
-		if term.token == "退款" {
+		if term.token == "人工" {
 			found = true
 			if term.weight <= 0 || term.weight >= 1 {
 				t.Fatalf("synonym weight = %v, want between 0 and 1", term.weight)
@@ -36,6 +36,6 @@ func TestLexicalQueryTermsAddsLowWeightCanonicalAlias(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("expected canonical alias 退款 in terms: %+v", terms)
+		t.Fatalf("expected canonical alias 人工 in terms: %+v", terms)
 	}
 }

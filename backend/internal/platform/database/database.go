@@ -45,8 +45,6 @@ func Open(ctx context.Context, databaseURL string) (*DB, error) {
 
 func (d *DB) Close() { d.pool.Close() }
 
-func (d *DB) Pool() *pgxpool.Pool { return d.pool }
-
 func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
 
 //go:embed migrations/*.sql
@@ -90,7 +88,14 @@ func (d *DB) Migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// Migrations run as the table owner behind FORCE RLS; bypass the
+		// tenant policy only for the duration of this embedded migration.
+		if _, err := conn.Conn().Exec(ctx, `SELECT set_config('app.bypass_rls', 'on', false)`); err != nil {
+			conn.Release()
+			return fmt.Errorf("enable migration bypass for %s: %w", name, err)
+		}
 		_, execErr := conn.Conn().PgConn().Exec(ctx, string(content)).ReadAll()
+		_, _ = conn.Conn().Exec(ctx, `SELECT set_config('app.bypass_rls', 'off', false)`)
 		conn.Release()
 		if execErr != nil {
 			return fmt.Errorf("apply migration %s: %w", name, execErr)

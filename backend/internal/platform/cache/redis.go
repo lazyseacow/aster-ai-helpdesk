@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+
+	"aster-ai-helpdesk/internal/platform/database"
 )
 
 // Cache wraps Redis and provides the small set of primitives the app needs:
@@ -179,8 +181,15 @@ func (c *Cache) PresenceHeartbeat(ctx context.Context, conversationID string) {
 	if c == nil || c.rdb == nil {
 		return
 	}
-	_ = c.rdb.ZAdd(ctx, "aster:presence:conversations", redis.Z{Score: float64(time.Now().Unix()), Member: conversationID}).Err()
-	_ = c.rdb.Expire(ctx, "aster:presence:conversations", 24*time.Hour).Err()
+	_ = c.rdb.ZAdd(ctx, presenceKey(ctx), redis.Z{Score: float64(time.Now().Unix()), Member: conversationID}).Err()
+	_ = c.rdb.Expire(ctx, presenceKey(ctx), 24*time.Hour).Err()
+}
+
+func (c *Cache) PresenceRemove(ctx context.Context, conversationID string) {
+	if c == nil || c.rdb == nil {
+		return
+	}
+	_ = c.rdb.ZRem(ctx, presenceKey(ctx), conversationID).Err()
 }
 
 func (c *Cache) OnlineConversationCount(ctx context.Context, within time.Duration) (int, error) {
@@ -188,6 +197,14 @@ func (c *Cache) OnlineConversationCount(ctx context.Context, within time.Duratio
 		return 0, nil
 	}
 	cutoff := time.Now().Add(-within).Unix()
-	n, err := c.rdb.ZCount(ctx, "aster:presence:conversations", fmt.Sprintf("(%d", cutoff), "+inf").Result()
+	n, err := c.rdb.ZCount(ctx, presenceKey(ctx), fmt.Sprintf("(%d", cutoff), "+inf").Result()
 	return int(n), err
+}
+
+func presenceKey(ctx context.Context) string {
+	ws := database.WorkspaceID(ctx)
+	if ws == "" {
+		ws = database.DefaultWorkspaceID
+	}
+	return "aster:presence:" + ws + ":conversations"
 }

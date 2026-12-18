@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"aster-support/internal/platform/ai"
-	"aster-support/internal/platform/vector"
+	"aster-ai-helpdesk/internal/platform/ai"
+	"aster-ai-helpdesk/internal/platform/vector"
 )
 
 func TestDiffIndex(t *testing.T) {

@@ -1,6 +1,6 @@
 # 部署配置与上线流程
 
-本文档面向运维与项目交付人员，说明 Aster 智能客服 Agent 的生产部署配置、上线步骤、大模型接入、HTTPS、备份恢复、升级回滚与故障排查。所有配置项均与仓库代码保持一致。
+本文档面向运维与项目交付人员，说明 Aster AI Helpdesk 的生产部署配置、上线步骤、大模型接入、HTTPS、备份恢复、升级回滚与故障排查。所有配置项均与仓库代码保持一致。
 
 ---
 
@@ -70,12 +70,16 @@ openssl rand -base64 24 | tr -d '/+=' # 可用作数据库 / 管理员密码
 | `RETRIEVAL_TOP_K` | `4` | 每次回答注入的知识片段上限 |
 | `RETRIEVAL_MIN_SCORE` | `0.40` | 混合检索得分低于该值判定超出知识库范围并转人工 |
 | `HANDOFF_CONFIDENCE_THRESHOLD` | `0.55` | 大模型自评置信度低于该值转人工 |
+| `LLM_INPUT_PRICE_PER_1M_USD` / `LLM_OUTPUT_PRICE_PER_1M_USD` | `0` | 可选：模型输入/输出 Token 单价（美元/百万 Token），仅用于 `/metrics` 估算成本；0 表示未定价，Aster 不猜测价格 |
 | `CONTEXT_MESSAGES` | `12` | 注入意图识别与回答生成的最近消息条数 |
 | `INTENT_FAST_PATH` | `true` | 强信号、自包含的问句用本地规则完成意图识别，省去一次大模型往返；追问 / 模糊 / 多意图消息仍交给大模型。设为 `false` 可强制全部由大模型识别 |
 | `STREAM_ANSWER` | `true` | 大模型回答以流式逐段推送（SSE `delta` 事件）；需转人工时抑制中间文本，网关不支持 `stream=true` 时自动回退整段返回。设为 `false` 关闭流式 |
 | `FAQ_SYNC_INTERVAL_SECONDS` | `2` | FAQ 向量 outbox 重试 worker 轮询间隔；失败任务按 2s→4s→…→60s 指数退避 |
 | `FAQ_RECONCILE_INTERVAL_SECONDS` | `300` | PG 与 Qdrant 定期对账间隔（秒），自动补齐缺失/过期向量并清理孤儿向量；`0` 关闭定期对账（启动时仍会校验） |
 | `CHAT_RATE_LIMIT` / `CHAT_RATE_WINDOW_SECONDS` | `30` / `60` | 单用户固定窗口限流；超限返回 `429` 与 `Retry-After` |
+| `WEBHOOK_POLL_INTERVAL_SECONDS` | `3` | Webhook 投递 worker 轮询间隔 |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | `false` | 默认拒绝回环/内网/链路本地 Webhook 且不跟随重定向；仅本地联调时开启 |
+| `KNOWLEDGE_FETCH_ALLOW_PRIVATE_ADDRESSES` | `false` | 来源文档抓取网页时默认拒绝回环/内网/链路本地；仅本地联调时开启，生产保持 false |
 
 ---
 
@@ -83,7 +87,7 @@ openssl rand -base64 24 | tr -d '/+=' # 可用作数据库 / 管理员密码
 
 ```bash
 # 1) 获取代码
-git clone <repo-url> /opt/aster-support && cd /opt/aster-support
+git clone <repo-url> /opt/aster-ai-helpdesk && cd /opt/aster-ai-helpdesk
 
 # 2) 配置生产环境变量
 cp .env.example .env && vim .env      # 按 §2.3 修改
@@ -262,7 +266,7 @@ docker compose exec -T postgres pg_dump -U aster -d aster -Fc > /backup/aster-$(
 
 # 定时任务：每天 03:30 备份并保留 14 天
 cat >/etc/cron.d/aster-backup <<'EOF'
-30 3 * * * root cd /opt/aster-support && mkdir -p /backup && \
+30 3 * * * root cd /opt/aster-ai-helpdesk && mkdir -p /backup && \
   docker compose exec -T postgres pg_dump -U aster -d aster -Fc > /backup/aster-$(date +\%F).dump && \
   find /backup -name 'aster-*.dump' -mtime +14 -delete
 EOF
@@ -282,11 +286,47 @@ docker compose exec -T postgres pg_restore -U aster -d aster --clean --if-exists
 # 3) 重建向量索引：重启 api 与 web，随后在管理后台「FAQ 知识库 → 重建向量索引」点击一次，
 #    或按下方方式清空 Qdrant 数据卷让 api 启动时自动全量重建（推荐）
 docker compose down
-docker volume rm aster-support_qdrantdata
+docker volume rm aster-ai-helpdesk_qdrantdata
 docker compose up -d
 ```
 
 > 说明：Qdrant 数据完全由 PostgreSQL 的 `faqs` 表派生，清空 `qdrantdata` 卷后 `api` 启动时会自动重建集合与全部向量（日志 `faq vector index built: N active documents`）。
+
+### 6.4 自动化备份恢复演练
+
+`scripts/verify-backup-restore.mjs` 在同一个 Compose PostgreSQL 服务内创建唯一临时库，执行 `pg_dump --format=custom` → 创建 scratch database → `pg_restore --exit-on-error` → 对比全部 30 张表（含 `schema_migrations`、工作区、来源文档与分块、异步导出任务、团队/SLA、渠道绑定/映射/outbox）的行数 → 自动删除 scratch database。dump 只保留在 Node 进程内存中，不写入仓库或磁盘。适合在预发/CI 验证备份是否真的可恢复：
+
+```bash
+node scripts/verify-backup-restore.mjs
+# 可选：ASTER_COMPOSE_FILES / ASTER_POSTGRES_SERVICE 调整 Compose 文件和服务名
+```
+
+该脚本验证的是“当前数据库可恢复”，不能替代 §6.2 的异地备份、备份加密、保留周期和灾难恢复预案；不要在生产业务高峰执行，预热环境应有足够磁盘空间容纳临时库。
+
+### 6.5 保留期、法律保留与异步导出
+
+- 客户在前端点击「导出我的数据」会创建异步任务；worker（`DATA_EXPORT_POLL_INTERVAL_SECONDS`，默认 2s）生成 JSON，产物默认保留 24 小时，下载令牌 10 分钟有效。同一用户最多 3 个进行中任务。
+- 运营清理使用容器内二进制 `aster-retention`（**默认 dry-run**）：
+
+```bash
+# 仅查看默认工作区 90 天前的已结束会话、365 天前的审计日志有多少可清理
+docker compose run --rm --entrypoint aster-retention api \
+  -workspace default -conversation-days 90 -audit-days 365 -batch 500
+
+# 确认输出后再加 -apply 才会删除；每批默认 500，逐批直到清空
+docker compose run --rm --entrypoint aster-retention api \
+  -workspace default -conversation-days 90 -audit-days 365 -batch 500 -apply
+
+# 法律保留（需先指定 workspace；reason 必填 ≤300 字；解除时传 -release-hold）
+docker compose run --rm --entrypoint aster-retention api \
+  -workspace default -hold-conversation <conversation-uuid> -hold-reason "监管调查-案号..."
+docker compose run --rm --entrypoint aster-retention api \
+  -workspace default -release-hold <conversation-uuid>
+```
+
+- 自动清理只处理 `status=resolved` 的会话和超过保留期的审计日志；active/handoff/human 会话、`legal_hold=true` 的会话/审计永不删除。法律保留会话会阻止客户删除会话、注销账号以及保留期清理；管理员可通过 `POST /api/admin/conversations/{id}/legal-hold` 或 CLI 设置/解除。
+- `-apply` 会向当前工作区写一条 `retention.purge` 审计记录（操作者 `retention-cli`）；建议用 cron 仅调用 dry-run 并交给人工复核后执行 apply，或对输出与审计日志做外部留存。
+- **外部副本删除流程**：在线删除/保留期清理不删除已发送的 Webhook、客户已下载的导出文件、人工留存副本和离线备份。生产需建立备份保留矩阵（按工作区/数据类型/保留期/法律保留）、加密与访问审计；过期备份按存储介质的安全擦除流程销毁，并保存销毁记录。备份文件中的用户数据不能通过在线 API 删除，必须在保留期后从备份轮换中自然过期或按流程处理。
 
 ---
 
@@ -303,7 +343,18 @@ docker compose up -d --build          # 仅重建变更的服务，数据卷保�
 docker compose ps && curl -fsS http://127.0.0.1:8088/api/health
 ```
 
-- 数据库迁移在 `api` 启动时自动执行且只前进（`schema_migrations` 记录版本），设计上保持向后兼容；
+- 数据库迁移在 `api` 启动时自动执行且只前进（`schema_migrations` 记录版本）；schema 变更请新增下一个编号的迁移文件，不要修改已经应用过的迁移；
+- `002_profile_revisions.sql` 只新增画像版本表，并把升级前正在生效的画像回填为版本 1；不重写现有配置，旧版本应用会忽略该表。
+- `003_faq_freshness.sql` 只给 FAQ 与版本表新增 `source_url`、`valid_until`（已有行默认为空/长期有效），不改变既有 FAQ 的检索行为。
+- `004_conversation_webhook_cleanup.sql` 新增删除会话后的触发器，清理 `webhook_deliveries` 中含该 `conversation_id` 的投递副本，防止删除/注销后仍投递队列副本。升级前仍建议按 §6 备份 PostgreSQL并运行一次恢复演练。
+- `005_message_usage.sql` 只新增消息用量列/索引；`006_knowledge_documents.sql` 新增来源文档/分块及 FAQ 回溯字段。
+- `007_multi_workspace.sql` 创建 `workspaces` 与默认工作区，为全部业务表加 `workspace_id`、FORCE RLS 策略、作用域唯一约束（用户邮箱、画像版本、画像/索引主键）；`008_workspace_app_role.sql` 创建 NOLOGIN 非 superuser 的 `aster_app` 并授权，应用连接通过 `SET ROLE aster_app` 执行以强制 RLS。升级前备份并先在预发验证；回滚旧代码前需确认旧代码能忽略新增列（本版本查询显式列），不要在保留 RLS 的情况下直接修改表。
+- `009_data_lifecycle.sql` 只新增会话/审计的 `legal_hold` 字段与 `data_exports` 表（含 RLS），并加入 `aster_app` 授权。
+- `010_teams_sla.sql` 新增团队/成员/默认 SLA 表、工作区创建时自动种默认 SLA（首响 60 分钟/解决 240 分钟）、工单的团队/SLA 截止时间字段并为已有工单回填；全部新表 RLS 与 `aster_app` 授权。
+- `011_inbound_channels.sql` 新增渠道绑定、外部身份/会话/消息映射表（含 RLS 与 `aster_app` 授权）；外部网关通过签名入站端点投递邮件/IM 消息。
+- `012_channel_outbound.sql` 为渠道增加可选 `reply_url` 与 `channel_outbox`（RLS）；人工回复异步签名回调网关，最多 5 次重试。`CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES` 生产必须 false，`CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS` 默认 2。
+- `SLA_POLL_INTERVAL_SECONDS`（默认 5）控制 SLA 逾期扫描；订阅 `sla.breached` Webhook 后可在 `/api/admin/webhook-deliveries` 验证。SLA 通知只入队 Webhook，不直接发邮件/IM。
+- 托管 PostgreSQL 若不允许迁移账号执行 `CREATE ROLE`/`SET ROLE`，需由 DBA 预先创建 NOLOGIN 的 `aster_app`，按 `008_workspace_app_role.sql` 授予 public schema 的 DML/序列权限与默认权限，并确保应用连接账号可 `SET ROLE aster_app`；缺少该角色或仍用 superuser 执行应用查询会绕过 RLS，隔离不成立。
 - 回滚：`git checkout <上一个稳定 tag>` 后 `docker compose up -d --build`；若新版本包含不可逆数据变更，使用升级前的备份恢复；
 - 升级窗口建议选择低峰期，`api` 重启期间（数秒）对话请求会失败，前端会提示网络错误，可重试。
 
@@ -316,6 +367,11 @@ docker compose ps && curl -fsS http://127.0.0.1:8088/api/health
 | 容器存活 | `docker compose ps`；`web` 与 `api` 均配置了 `HEALTHCHECK` 与 `restart: unless-stopped` |
 | 应用健康 | `GET /api/health` 返回 `postgres / redis / qdrant` 三项状态；建议接入云监控探活（30s 间隔） |
 | 日志 | `docker compose logs -f api web`；日志为结构化单行文本（含 `[http]` 访问日志与 `[aster]` 启动日志），可接入 Loki / 阿里云 SLS |
+| 请求关联 | 所有 API 响应带 `X-Request-ID`，`[http]` 日志与审计记录包含同一 ID，可直接用该 ID 串联排查 |
+| Prometheus 指标 | API 内部监听 `/metrics`（web 容器不代理），输出 `aster_http_requests_total`、请求耗时、`aster_llm_requests_total`、`aster_handoffs_total`、`aster_rag_stage_duration_ms_*`（classify/retrieval/answer/first_token summary）、`aster_rag_stage_histogram_ms_*`（真正 histogram，可算 p95）、`aster_rag_stage_total`、`aster_llm_tokens_total`、`aster_llm_estimated_cost_usd_total`、`aster_queue_items{queue,state}`（FAQ outbox / Webhook pending、retrying、oldest_pending_seconds）；仅向监控网络开放。指标是**单进程**累计/当前值，多副本时由 Prometheus 按实例抓取后再聚合 |
+| 告警 | 仓库提供 `ops/prometheus/aster-alerts.yml` 起始规则（API 5xx、模型错误率、首字平均/p95、检索未命中率、队列积压、可选成本尖峰）；`promtool` 已验证 9 条规则语法。`node scripts/drill-alert-notifications.mjs` 用一次性 Alertmanager + 本地 webhook 验证合成告警能路由到接收端；阈值和真实通知渠道需按自身 SLO 配置 |
+| 质量回归 | `scripts/eval-rag.mjs` 驱动真实检索/分类/回答/转人工并计算确定性指标；`evals/golden/general-support.json` 是固定回归集。CI 用演示引擎跑门禁，生产验收应补充真实脱敏问题并使用真实模型运行 |
+| 管理审计 | 管理端「团队与审计」展示管理员写操作、状态码、IP 与 request_id；`audit_logs` 随 PostgreSQL 一起备份，建议按合规要求设置保留期 |
 | 在线会话 | Redis ZSET 心跳（`PresenceHeartbeat`），供后续扩展在线客服面板使用 |
 | 限流指标 | 对话接口触发限流时返回 `429` 与 `Retry-After` 响应头，可在访问日志中统计 |
 | 资源 | `docker stats`；PostgreSQL 数据增长主要在 `messages` 表，可按需归档 90 天前会话 |
@@ -330,6 +386,10 @@ docker compose ps && curl -fsS http://127.0.0.1:8088/api/health
 | `qdrant ready ... (recreated=true)` | 向量集合被重建（首次启动或维度变化） |
 | `EMBEDDING_PROVIDER=openai with default EMBEDDING_DIM=384` | 疑似忘记设置 Embedding 维度 |
 
+**Token 与成本口径**：`aster_llm_tokens_total{engine,operation,kind}` 只累加供应商响应实际返回的 usage；流式请求通过 OpenAI 兼容的 `stream_options.include_usage` 获取，网关不支持时自动去掉该选项重试，缺失 usage 时不估算 Token。配置两个价格变量后，`aster_llm_estimated_cost_usd_total` 才为非零估算值；实际账单以供应商为准。`first_token` 仅统计已经向客户端流式发出的回答，被转人工拦截的文本不会产生首字指标。
+
+**持久化用量**：模型调用消息同时保存 `prompt_tokens/completion_tokens/total_tokens/estimated_cost_usd/model/stage_timings`；管理端「运营总览 → 模型用量与成本」和 `GET /api/admin/analytics/usage?days=`（以及同 scope 的 `/api/v1/analytics/usage`）查询持久化汇总。历史消息没有 usage 时保持 0，不做回填估算。p95 请使用 `aster_rag_stage_histogram_ms_bucket` 的 `histogram_quantile`，不要用 summary 的 sum/count 误当分位数。
+
 ---
 
 ## 9. 安全加固清单
@@ -340,23 +400,21 @@ docker compose ps && curl -fsS http://127.0.0.1:8088/api/health
 4. **`web` 绑定回环**：由宿主机反代时设置 `APP_PORT=127.0.0.1:8088`。
 5. **`.env` 权限**：`chmod 600 .env`，不提交到代码仓库；密钥轮换后重启 `api`。
 6. **数据库最小权限**：如使用托管 PostgreSQL，为应用创建独立账号，仅授予业务库权限。
-7. **访问控制**：`/api/admin/*` 全部要求管理端独立会话（Cookie `aster_admin_token`，JWT `scope=admin` 且 `role=admin`）；客户会话（Cookie `aster_token`，`scope=customer` 且为注册客户 `is_guest=false`）无法调用管理端 API，管理会话也无法调用用户端 API；管理员账号不能从用户端登录，普通客户账号不能从管理端登录。用户端提问必须登录/注册：未登录访问对话接口返回 401，`/api/auth/guest` 返回 403 `login_required`，游客账号无法登录或调用任何客户 API；未登录可浏览欢迎页，点击示例问题或发送输入时弹出登录/注册框。管理后台是独立入口 `/admin`（未登录跳转 `/admin/login`）、独立代码分包，用户端页面不提供任何管理端入口。管理后台与用户端同域，建议在反向代理层对 `/admin` 增加 IP 白名单或企业 SSO（可选）。
+7. **访问控制**：`/api/admin/*` 全部要求管理端独立会话（Cookie `aster_admin_token`，JWT `scope=admin` 且 `role=admin`）；客户会话（Cookie `aster_token`，`scope=customer` 且为注册客户）无法调用管理端 API，管理会话也无法调用用户端 API；管理员账号不能从用户端登录，普通客户账号不能从管理端登录。普通客户提问必须登录/注册；未登录可浏览欢迎页，点击示例问题或发送输入时弹出登录/注册框。匿名咨询只通过网站嵌入组件，访客使用独立的 `visitor` scope 会话。管理后台是独立入口 `/admin`（未登录跳转 `/admin/login`）、独立代码分包，用户端页面不提供任何管理端入口。管理后台与用户端同域，建议在反向代理层对 `/admin` 增加 IP 白名单或企业 SSO（可选）。
+   - 管理员至少分 `owner / admin / supervisor / agent / analyst` 五类角色，路由按 `faq:read / faq:write / faq:publish / conversation:read / handoff:manage / analytics:read / evaluation:manage / integration:manage / audit:read / admin:manage` 授权；不要多人共用 owner 账号。`owner` 可在「团队与审计」新增管理员、停用账号、重置密码；不能停用自己或移除最后一名可用 owner。
+   - JWT 绑定 `auth_sessions`，退出、停用、重置密码都会撤销对应会话；升级后旧 token 需要重新登录一次，这是预期的安全变化。
+   - 网站嵌入组件使用独立 `visitor` scope 会话（最长 24 小时），只能访问 `/api/embed/conversations*`；组件 public key 与来源白名单用于约束浏览器嵌入，不是管理权限。来源白名单之外的页面不要发放 public key，并监控 `/api/embed/session` 的限流日志。
+   - API Key 只在创建时显示一次完整值，按最小 scope 发放并设置过期时间；查询「集成与 API」确认 `last_used_at`，不再使用的 Key 立即吊销。Webhook 签名密钥只显示一次，接收方必须校验 HMAC 与时间戳；不要把 `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` 在生产环境设为 true。
 8. **限流**：保持 `CHAT_RATE_LIMIT` 启用；对外网关可再加一层 IP 级限流。
 9. **备份加密与异地存放**：备份文件包含用户对话，建议加密后上传对象存储。
 10. **依赖更新**：定期重建镜像以获取基础镜像安全补丁（`docker compose build --pull`）。
+11. **来源网页抓取 SSRF**：`KNOWLEDGE_FETCH_ALLOW_PRIVATE_ADDRESSES` 生产必须保持 `false`；网页来源抓取只允许 http/https、不跟随重定向、不执行 JavaScript，并在拨号时拒绝回环/私网/链路本地地址。抓取到的是不可信文本，仍只作为知识数据进入模型，不执行其中指令；发布前需人工审核分块和冲突提示。
 
 ### 9.3 修改 / 重置管理员密码
 
-管理员仅在**首次启动且该邮箱不存在**时按 `ADMIN_EMAIL` + `ADMIN_PASSWORD` 创建，之后修改环境变量不会覆盖已有密码。重置方法（任选其一）：
+管理员仅在**首次启动且该邮箱不存在**时按 `ADMIN_EMAIL` + `ADMIN_PASSWORD` 创建，之后修改环境变量不会覆盖已有密码。`owner` 应在管理后台「团队与审计」中为每位管理员创建独立账号、分配最小角色；重置他人密码会撤销其全部管理会话。系统禁止通过界面停用自己或移除最后一名可用 owner。
 
-```bash
-# 方法一：删除旧管理员记录后，用新的 ADMIN_EMAIL / ADMIN_PASSWORD 重启自动重建
-docker compose exec -T postgres psql -U aster -d aster -c "DELETE FROM users WHERE role='admin' AND email='old-admin@example.com';"
-# 修改 .env 中 ADMIN_EMAIL / ADMIN_PASSWORD 后：
-docker compose up -d api
-```
-
-方法二：把 `ADMIN_EMAIL` 改为一个尚未注册的新邮箱并设置新密码，重启后系统会新增一个管理员，旧账号可保留或删除。
+紧急情况下可由运维在数据库直接重置 bcrypt 哈希并重启，但这会绕过审计与最后 owner 约束，不建议作为常规流程；若确需重新初始化，应先备份并确认仍有其他可用 owner。
 
 ---
 
@@ -365,24 +423,44 @@ docker compose up -d api
 **自动化验收**
 
 ```bash
-# 针对 Nginx 入口跑完整 API 验收（演示引擎 68 项 / 真实大模型 70 项）
+# 针对 Nginx 入口跑核心 API 验收（41 项，演示引擎与真实模型均适用）
 node --env-file=.env scripts/e2e-api.mjs http://127.0.0.1:8088
-# 期望输出：通过 68 项（demo 引擎）或 70 项（openai 模型），失败 0 项 / 全部 API 验收通过
+# 扩展能力验收（92 项：知识发布/回滚/有效期、来源文档分块与 chunk 引用、团队/SLA、RBAC、审计、API Key、嵌入、Webhook、服务画像版本、异步导出/法律保留、RAG 与用量指标）
+node --env-file=.env scripts/e2e-extended.mjs http://127.0.0.1:18088
+# 多工作区隔离验收（16 项；会创建持久化测试工作区，只对一次性环境运行）
+node --env-file=.env scripts/e2e-tenant-isolation.mjs http://127.0.0.1:18088
+# 保留期/法律保留/批量清理 CLI 验收（12 项）
+node --env-file=.env scripts/e2e-retention.mjs http://127.0.0.1:18088
+# 签名入站渠道验收（14 项；创建测试渠道/会话）
+node --env-file=.env scripts/e2e-channel-inbound.mjs http://127.0.0.1:18088
+# SLA 逾期通知/去重验收（10 项；约 15 秒等待 worker）
+node --env-file=.env scripts/e2e-sla-notify.mjs http://127.0.0.1:18088
+# 渠道人工回复签名回调验收（8 项；会临时启动本地 receiver 容器，需 API 临时允许私网回调）
+node --env-file=.env scripts/e2e-channel-reply.mjs http://127.0.0.1:18088
+# RAG 固定回归集（演示引擎与真实模型均适用；使用一次性测试环境）
+node --env-file=.env scripts/eval-rag.mjs http://127.0.0.1:18088 \
+  --dataset evals/golden/general-support.json --seed-fixtures \
+  --min-action-accuracy 0.9 --min-answer-correctness 0.9 --min-citation-validity 1
+# 备份恢复演练（临时库自动清理，不写磁盘 dump）
+node scripts/verify-backup-restore.mjs
+# 期望输出：核心 41 项、扩展 92 项、工作区隔离 16 项、保留期 12 项、入站渠道 14 项、SLA 通知 10 项、渠道回复 8 项失败 0 项，RAG 门禁通过，备份恢复表行数一致
 ```
 
 验收脚本需要 `ADMIN_EMAIL` / `ADMIN_PASSWORD`（上面的 `--env-file=.env` 会读取 `.env`），不再内置演示管理员凭据。
 
-> 认证隔离与登录门槛也在自动化验收范围内：未登录创建会话 401、`/api/auth/guest` 返回 403、退出后旧会话失效 401、管理员账号走用户端登录 401、普通用户走管理端登录 401、客户会话调 `/api/admin/*` 401、管理会话调 `/api/auth/me` 401。脚本每次运行会注册 3 个客户账号；注册接口按 IP 限流 10 次/10 分钟，频繁重跑如遇注册 429 请等待窗口过期或清理 `aster:ratelimit:auth:register:*`。
+> 认证隔离与登录门槛也在自动化验收范围内：未登录创建会话 401、退出后会话失效 401、管理员账号走用户端登录 401、普通用户走管理端登录 401、客户会话调 `/api/admin/*` 401、管理会话调 `/api/auth/me` 401。脚本每次运行会注册 2 个客户账号；注册接口按 IP 限流 10 次/10 分钟，频繁重跑如遇注册 429 请等待窗口过期或清理 `aster:ratelimit:auth:register:*`。
 
-> 验收脚本会创建测试账号、会话、FAQ 与评分数据。**请勿直接在生产库上运行**；如需在生产环境验证，请在验收后清理测试数据（脚本创建的邮箱形如 `e2e_<时间戳>@example.com`，FAQ 标题为「如何修改会员绑定的手机号？」并在脚本结束时删除）或先在预发环境完成验收。
+> 验收脚本会创建测试账号、会话、FAQ 与评分数据。**请勿直接在生产库上运行**；如需验证，请在预发环境完成验收（脚本创建的邮箱形如 `e2e_user_<时间戳>@example.com`，验收 FAQ 以「验收专用」开头并在脚本结束时删除）或先备份后清理。
+
+> RAG 评测会创建并清理 8 条临时 FAQ 和一批评测会话（会话不自动删除），必须只在测试/预发库运行。`evals/golden/general-support.json` 是维护者的回归用例，不能当作真实用户样本或生产质量证明。
 
 **手工验收**
 
 | 序号 | 步骤 | 期望结果 |
 | --- | --- | --- |
 | 1 | 打开 `https://support.example.com`（未登录） | 显示欢迎屏、示例问题与「登录 / 注册」；不创建游客会话，不发任何会话请求；点击示例问题或发送输入会弹出登录/注册框 |
-| 2 | 提问「退款多久能到账？」 | 识别为「退款申请」，回答基于知识库并展示引用来源 |
-| 3 | 追问「那大概多久能处理完？」 | 保持上文意图与语境，不重复询问背景 |
+| 2 | 在「服务配置」填写品牌、业务范围、意图与分类，再创建/发布一条知识后提问相关问题 | 回答基于已发布知识并展示引用标题、版本与原文片段；分类筛选随配置变化 |
+| 3 | 追问一个需要结合上文的问题 | 保持上文语境与意图，不重复询问背景 |
 | 4 | 提问「帮我写一首关于月亮的诗」 | 判定超出知识库范围，自动转人工并提示上下文已同步 |
 | 5 | 打开「我的对话」 | 能看到刚才的会话、意图标签与状态，点击可继续对话 |
 | 6 | 打开管理后台 `/admin`，用管理员邮箱登录（未登录会跳转 `/admin/login`） | 总览 KPI、趋势图、意图分布正常；待接入工单数 ≥ 1；同一浏览器打开用户端不受影响（未登录仍是未登录态），用户端页面无任何管理入口 |
@@ -391,6 +469,9 @@ node --env-file=.env scripts/e2e-api.mjs http://127.0.0.1:8088
 | 9 | 用户提交 4 星以上评分 | 满意度分析页均值、好评率、趋势、最近评价同步更新 |
 | 10 | FAQ 知识库新增一条 FAQ 并提问相关问题 | 立即命中新 FAQ；删除后再次提问不再命中 |
 | 11 | 未登录时点击示例问题 → 在弹窗中注册新账号 | 注册成功后自动发送刚才被打断的问题并收到回答；退出登录后回到未登录态，直接访问「我的对话」提示先登录且不显示任何会话 |
+| 12 | 在「知识运营」导入一条草稿后由另一管理员发布，再查看会话引用并回滚 | 草稿发布前不可检索；发布后新回答引用新版本；回滚生成新版本且旧引用不变 |
+| 13 | 在「团队与审计」创建 analyst 账号并尝试写入 FAQ | 角色权限立即生效（403），管理写操作出现在审计日志中 |
+| 14 | 在「集成与 API」创建网站组件，用生成的嵌入代码在另一来源打开页面 | 非白名单来源无法创建访客会话；允许来源可匿名提问并转人工，访客 token 无法调用管理端与客户 API |
 
 ---
 
@@ -401,7 +482,7 @@ node --env-file=.env scripts/e2e-api.mjs http://127.0.0.1:8088
 | `docker compose up` 报端口被占用 | 宿主机 8088 已被占用 | 修改 `.env` 的 `APP_PORT`（如 `8090`）或停止占用进程 |
 | `api` 反复重启，日志 `password authentication failed` | 初始化数据卷后修改了 `POSTGRES_PASSWORD`，但数据卷内密码仍是旧值 | 用旧密码进入 `psql` 执行 `ALTER USER aster WITH PASSWORD '新密码';`，或确认无数据后 `docker compose down -v` 重新初始化 |
 | 登录成功但刷新后又变成未登录 | `COOKIE_SECURE=true` 但站点通过 HTTP 访问；或反向代理未透传 `X-Forwarded-Proto` | 验收期设 `COOKIE_SECURE=false`；上 HTTPS 后改回 `true` 并在反代中保留 `X-Forwarded-Proto $scheme` |
-| 未登录打开页面看不到回答 / 点击提问弹登录框 | 预期行为：提问需先登录或注册（游客会话已关闭，`/api/auth/guest` 返回 403） | 注册或登录后即可提问；登录成功会自动发送刚被打断的问题 |
+| 未登录打开页面看不到回答 / 点击提问弹登录框 | 预期行为：普通客户提问需先登录或注册；匿名入口只通过网站嵌入组件 | 注册或登录后即可提问；登录成功会自动发送刚被打断的问题；外部网站咨询请使用嵌入组件 |
 | 浏览器控制台 CORS 报错 | 跨域来源未加入白名单 | 在 `CORS_ORIGINS` 追加来源（逗号分隔）并重启 `api` |
 | 所有问题都转人工 / 命中率低 | Embedding 维度与模型不匹配，或 `RETRIEVAL_MIN_SCORE` 过高 | 检查 `docker compose logs api` 是否有 embedding 告警；确认 `EMBEDDING_DIM` 与模型一致；适当下调阈值（如 0.34）后重启 |
 | 越界问题被错误回答 | `RETRIEVAL_MIN_SCORE` 过低或 FAQ 关键词过于宽泛 | 提高阈值（如 0.45）或精简 FAQ 关键词 / 相似问法 |

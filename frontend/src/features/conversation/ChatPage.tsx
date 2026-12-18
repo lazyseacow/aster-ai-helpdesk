@@ -11,6 +11,7 @@ import { formatTime } from '../../shared/lib/format';
 import { RichText } from '../../shared/ui/RichText';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { RatingCard } from './components/RatingCard';
+import { SERVICE_PROFILE } from './meta';
 
 interface OutboxItem {
   id: string;
@@ -23,12 +24,6 @@ const STAGE_LABEL: Record<string, string> = {
   retrieving: '正在检索知识库…',
   answering: '正在生成回答…',
 };
-
-const QUICK_PROMPTS = [
-  { label: '退款什么时候到账', text: '我昨天申请了退款，钱什么时候能到账？' },
-  { label: '快递三天没更新', text: '我的快递三天没更新了，怎么办？' },
-  { label: 'App 一直闪退', text: 'App 打开一直闪退怎么办？' },
-];
 
 function AssistantMark() {
   return (
@@ -49,7 +44,17 @@ function RefCard({ refs }: { refs: RetrievalRef[] }) {
             className="flex items-start gap-2 rounded-xl border border-sand-200 bg-paper px-3 py-2 text-[12.5px] leading-relaxed text-ink"
           >
             <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-ink-300" />
-            <span className="min-w-0 flex-1">{r.question}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block">{r.question}</span>
+              {r.source_title && (
+                <span className="mt-0.5 block text-[10.5px] text-ink-400">
+                  来源：{r.source_title}
+                  {r.chunk_id ? ` · 分块 ${r.chunk_id.slice(0, 8)}` : ''}
+                </span>
+              )}
+              {r.answer_excerpt && <span className="mt-1 block text-[11.5px] leading-relaxed text-ink-400">{r.answer_excerpt}</span>}
+            </span>
+            {r.version ? <span className="shrink-0 font-mono text-[10px] text-ink-300">v{r.version}</span> : null}
           </li>
         ))}
       </ul>
@@ -107,7 +112,7 @@ function MessageItem({ message }: { message: Message }) {
       <div className="animate-fade-up">
         <div className="flex items-center gap-2">
           <AssistantMark />
-          <span className="text-[12.5px] font-semibold text-ink">Aster</span>
+          <span className="text-[12.5px] font-semibold text-ink">{SERVICE_PROFILE.assistant_name}</span>
           <time className="font-mono text-[10px] text-ink-300">{formatTime(message.created_at)}</time>
         </div>
         <div className="mt-2 pl-7">
@@ -134,7 +139,7 @@ function MessageItem({ message }: { message: Message }) {
     <div className="animate-fade-up">
       <div className="flex items-center gap-2">
         <AssistantMark />
-        <span className="text-[12.5px] font-semibold text-ink">Aster</span>
+        <span className="text-[12.5px] font-semibold text-ink">{SERVICE_PROFILE.assistant_name}</span>
         <time className="font-mono text-[10px] text-ink-300">{formatTime(message.created_at)}</time>
       </div>
       <div className="mt-2 pl-7">
@@ -146,6 +151,7 @@ function MessageItem({ message }: { message: Message }) {
 }
 
 export function ChatPage() {
+  const quickPrompts = SERVICE_PROFILE.quick_questions.map((q) => ({ label: q, text: q }));
   const { user, openAuth, modalMode } = useAuth();
   const { refresh, setBusy } = useConversations();
   const toast = useToast();
@@ -523,7 +529,7 @@ export function ChatPage() {
   const isHumanMode = detail?.status === 'handoff_pending' || detail?.status === 'human';
 
   const placeholder = !detail
-    ? '描述你的问题，例如：退款多久能到账？'
+    ? SERVICE_PROFILE.placeholder
     : detail.status === 'handoff_pending'
         ? '人工客服接入中，你可以继续留言…'
       : detail.status === 'human'
@@ -599,7 +605,7 @@ export function ChatPage() {
                   <div className="animate-fade-in">
                     <div className="flex items-center gap-2">
                       <AssistantMark />
-                      <span className="text-[12.5px] font-semibold text-ink">Aster</span>
+                      <span className="text-[12.5px] font-semibold text-ink">{SERVICE_PROFILE.assistant_name}</span>
                       <span className="font-mono text-[10px] text-brand-600">生成中…</span>
                     </div>
                     <div className="mt-2 pl-7">
@@ -612,7 +618,7 @@ export function ChatPage() {
                 {sending && (isHumanMode || !streamText) && (
                   <div className="flex animate-fade-in items-center gap-2">
                     <AssistantMark />
-                    <span className="text-[12.5px] font-semibold text-ink">Aster</span>
+                    <span className="text-[12.5px] font-semibold text-ink">{SERVICE_PROFILE.assistant_name}</span>
                     <span className="ml-1 flex items-center gap-1">
                       <span className="typing-dot h-1.5 w-1.5 rounded-full bg-ink-400" />
                       <span className="typing-dot h-1.5 w-1.5 rounded-full bg-ink-400" />
@@ -664,7 +670,7 @@ export function ChatPage() {
 
             {quickOpen && (
               <div className="mb-2 flex flex-wrap gap-1.5 px-1">
-                {QUICK_PROMPTS.map((q) => (
+                {quickPrompts.map((q) => (
                   <button
                     key={q.label}
                     type="button"

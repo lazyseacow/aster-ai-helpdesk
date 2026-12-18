@@ -14,5 +14,8 @@ export type {
   Rating,
   RetrievalRef,
   Role,
+  ServiceProfile,
+  ProfileIntent,
+  ProfileCategory,
   Ticket,
 } from './types';

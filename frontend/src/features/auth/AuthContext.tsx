@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { authApi } from './api';
 import type { User } from './types';
+import { getStoredWorkspace, normalizeWorkspaceSlug, setStoredWorkspace } from './workspace';
 
 type AuthModalMode = 'login' | 'register';
 
@@ -20,8 +21,8 @@ interface AuthContextValue {
   openAuth: (mode?: AuthModalMode) => void;
   closeAuth: () => void;
   setModalMode: (mode: AuthModalMode) => void;
-  login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, workspace?: string) => Promise<void>;
+  register: (name: string, email: string, password: string, workspace?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -57,18 +58,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const openAuth = useCallback((mode: AuthModalMode = 'login') => setModalMode(mode), []);
   const closeAuth = useCallback(() => setModalMode(null), []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { user: u } = await authApi.login({ email, password });
+  const login = useCallback(async (email: string, password: string, workspace?: string) => {
+    const previous = getStoredWorkspace();
+    const target = normalizeWorkspaceSlug(workspace ?? previous);
+    const { user: u } = await authApi.login({ email, password, workspace: target });
+    setStoredWorkspace(target);
     setUser(u);
     setAuthVersion((v) => v + 1);
     setModalMode(null);
+    // The public service profile is workspace-scoped; reload once when the
+    // selected workspace changes so branding/taxonomy match the new session.
+    if (target !== previous) window.location.reload();
   }, []);
 
-  const register = useCallback(async (name: string, email: string, password: string) => {
-    const { user: u } = await authApi.register({ name, email, password });
+  const register = useCallback(async (name: string, email: string, password: string, workspace?: string) => {
+    const previous = getStoredWorkspace();
+    const target = normalizeWorkspaceSlug(workspace ?? previous);
+    const { user: u } = await authApi.register({ name, email, password, workspace: target });
+    setStoredWorkspace(target);
     setUser(u);
     setAuthVersion((v) => v + 1);
     setModalMode(null);
+    if (target !== previous) window.location.reload();
   }, []);
 
   const logout = useCallback(async () => {

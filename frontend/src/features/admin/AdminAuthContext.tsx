@@ -9,11 +9,12 @@ import {
 } from 'react';
 import { adminApi } from './api';
 import type { User } from './types';
+import { getStoredWorkspace, normalizeWorkspaceSlug, setStoredWorkspace } from '../auth';
 
 interface AdminAuthValue {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, workspace?: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -49,8 +50,10 @@ export function AdminAuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { user: me } = await adminApi.login({ email, password });
+  const login = useCallback(async (email: string, password: string, workspace?: string) => {
+    const target = normalizeWorkspaceSlug(workspace ?? getStoredWorkspace());
+    const { user: me } = await adminApi.login({ email, password, workspace: target });
+    setStoredWorkspace(target);
     setUser(me);
   }, []);
 

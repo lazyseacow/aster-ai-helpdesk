@@ -3,7 +3,7 @@ package analytics
 import (
 	"time"
 
-	"aster-support/internal/conversation"
+	"aster-ai-helpdesk/internal/conversation"
 )
 
 type TrendPoint struct {
@@ -56,6 +56,37 @@ type Overview struct {
 	RatingDistribution  []CountStat                        `json:"rating_distribution"`
 	StatusDistribution  []CountStat                        `json:"status_distribution"`
 	RecentConversations []conversation.ConversationSummary `json:"recent_conversations"`
+}
+
+type UsageDay struct {
+	Date             string  `json:"date"`
+	ModelMessages    int     `json:"model_messages"`
+	PromptTokens     int64   `json:"prompt_tokens"`
+	CompletionTokens int64   `json:"completion_tokens"`
+	TotalTokens      int64   `json:"total_tokens"`
+	EstimatedCostUSD float64 `json:"estimated_cost_usd"`
+}
+
+type ModelUsage struct {
+	Model            string  `json:"model"`
+	ModelMessages    int     `json:"model_messages"`
+	PromptTokens     int64   `json:"prompt_tokens"`
+	CompletionTokens int64   `json:"completion_tokens"`
+	TotalTokens      int64   `json:"total_tokens"`
+	EstimatedCostUSD float64 `json:"estimated_cost_usd"`
+}
+
+type UsageOverview struct {
+	RangeDays        int          `json:"range_days"`
+	ModelMessages    int          `json:"model_messages"`
+	PromptTokens     int64        `json:"prompt_tokens"`
+	CompletionTokens int64        `json:"completion_tokens"`
+	TotalTokens      int64        `json:"total_tokens"`
+	EstimatedCostUSD float64      `json:"estimated_cost_usd"`
+	AvgFirstTokenMs  float64      `json:"avg_first_token_ms"`
+	AvgAnswerMs      float64      `json:"avg_answer_ms"`
+	Daily            []UsageDay   `json:"daily"`
+	Models           []ModelUsage `json:"models"`
 }
 
 type SatisfactionOverview struct {

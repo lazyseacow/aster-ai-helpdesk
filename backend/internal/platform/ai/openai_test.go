@@ -32,9 +32,9 @@ func TestOpenAIClassifyAndAnswer(t *testing.T) {
 		calls++
 		var content string
 		if calls == 1 {
-			content = "```json\n{\"intent\":\"refund\",\"confidence\":0.93,\"reason\":\"用户询问退款到账\",\"search_query\":\"退款到账时间\"}\n```"
+			content = "```json\n{\"intent\":\"question\",\"confidence\":0.93,\"reason\":\"用户咨询办理流程\",\"search_query\":\"服务办理流程\"}\n```"
 		} else {
-			content = `{"answer":"微信/支付宝退款 1–3 个工作日到账。","grounded":true,"need_human":false,"confidence":0.88,"cited_faq_ids":["faq-2"]}`
+			content = `{"answer":"您可以在服务页面提交申请，通常 3 个工作日内处理。","grounded":true,"need_human":false,"confidence":0.88,"cited_faq_ids":["faq-2"]}`
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": content}}},
@@ -43,19 +43,19 @@ func TestOpenAIClassifyAndAnswer(t *testing.T) {
 	defer srv.Close()
 
 	client := NewOpenAIClient(srv.URL, "test-key", "test-model", 0.2, 500, 5*time.Second)
-	res, err := client.ClassifyIntent(context.Background(), []Message{{Role: "user", Content: "退款什么时候到账"}}, "那微信呢？")
+	res, err := client.ClassifyIntent(context.Background(), []Message{{Role: "user", Content: "如何申请服务"}}, "那需要多久？")
 	if err != nil {
 		t.Fatalf("classify: %v", err)
 	}
-	if res.Intent != IntentRefund || res.Confidence != 0.93 || res.SearchQuery != "退款到账时间" {
+	if res.Intent != "question" || res.Confidence != 0.93 || res.SearchQuery != "服务办理流程" {
 		t.Fatalf("unexpected intent result: %+v", res)
 	}
 
 	ans, err := client.Answer(context.Background(), AnswerRequest{
-		Question: "那微信呢？",
-		Intent:   IntentRefund,
-		History:  []Message{{Role: "user", Content: "退款什么时候到账"}},
-		FAQs:     []FAQContext{{ID: "faq-2", Question: "退款多久到账？", Answer: "微信 1–3 个工作日", Category: "refund"}},
+		Question: "需要准备哪些材料？",
+		Intent:   "question",
+		History:  []Message{{Role: "user", Content: "如何申请服务"}},
+		FAQs:     []FAQContext{{ID: "faq-2", Question: "服务办理流程是什么？", Answer: "在服务页面提交申请，通常 3 个工作日内处理。", Category: "guide"}},
 	})
 	if err != nil {
 		t.Fatalf("answer: %v", err)
@@ -77,17 +77,17 @@ func TestOpenAIFallsBackWithoutResponseFormat(t *testing.T) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"choices": []map[string]any{{"message": map[string]any{"content": `{"intent":"order_query","confidence":0.8,"reason":"查询物流","search_query":"物流查询"}`}}},
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"intent":"issue","confidence":0.8,"reason":"反馈系统故障","search_query":"系统报错无法使用"}`}}},
 		})
 	}))
 	defer srv.Close()
 	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 300, 5*time.Second)
-	res, err := client.ClassifyIntent(context.Background(), nil, "我的快递到哪了")
+	res, err := client.ClassifyIntent(context.Background(), nil, "系统一直报错无法使用")
 	if err != nil {
 		t.Fatalf("expected fallback to succeed, got %v", err)
 	}
-	if attempts != 2 || res.Intent != IntentOrderQuery {
-		t.Fatalf("expected 2 attempts and order_query, got attempts=%d res=%+v", attempts, res)
+	if attempts != 2 || res.Intent != "issue" {
+		t.Fatalf("expected 2 attempts and issue, got attempts=%d res=%+v", attempts, res)
 	}
 }
 
@@ -141,7 +141,7 @@ func TestOpenAIEmbedder(t *testing.T) {
 }
 
 func TestOpenAIAnswerStreamsDeltas(t *testing.T) {
-	answerJSON := `{"grounded":true,"need_human":false,"confidence":0.91,"cited_faq_ids":["faq-2"],"answer":"微信 / 支付宝退款 1–3 个工作日到账，\n银行卡 3–7 个工作日。"}`
+	answerJSON := `{"grounded":true,"need_human":false,"confidence":0.91,"cited_faq_ids":["faq-2"],"answer":"您可以在服务页面提交申请，\n通常 3 个工作日内处理。"}`
 	var sawStream bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req map[string]any
@@ -170,6 +170,7 @@ func TestOpenAIAnswerStreamsDeltas(t *testing.T) {
 			_, _ = w.Write([]byte("data: " + string(chunk) + "\n\n"))
 			flusher.Flush()
 		}
+		_, _ = w.Write([]byte("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":35,\"total_tokens\":155}}\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 		flusher.Flush()
 	}))
@@ -178,9 +179,10 @@ func TestOpenAIAnswerStreamsDeltas(t *testing.T) {
 	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 500, 5*time.Second)
 	var streamed strings.Builder
 	res, err := client.Answer(context.Background(), AnswerRequest{
-		Question:            "退款多久到账？",
-		FAQs:                []FAQContext{{ID: "faq-2", Question: "退款多久到账？", Answer: "微信 1–3 个工作日", Category: "refund"}},
+		Question:            "办理需要多久？",
+		FAQs:                []FAQContext{{ID: "faq-2", Question: "服务办理流程是什么？", Answer: "在服务页面提交申请，通常 3 个工作日内处理。", Category: "guide"}},
 		ConfidenceThreshold: 0.55,
+		AllowedFAQIDs:       []string{"faq-2"},
 		OnDelta:             func(d string) { streamed.WriteString(d) },
 	})
 	if err != nil {
@@ -195,8 +197,98 @@ func TestOpenAIAnswerStreamsDeltas(t *testing.T) {
 	if streamed.String() != res.Answer {
 		t.Fatalf("streamed text = %q, want %q", streamed.String(), res.Answer)
 	}
-	if !strings.Contains(streamed.String(), "1–3 个工作日") || !strings.Contains(streamed.String(), "\n银行卡") {
+	if !strings.Contains(streamed.String(), "3 个工作日") || !strings.Contains(streamed.String(), "\n通常") {
 		t.Fatalf("streamed text missing decoded content: %q", streamed.String())
+	}
+	if res.Usage.PromptTokens != 120 || res.Usage.CompletionTokens != 35 || res.Usage.TotalTokens != 155 {
+		t.Fatalf("provider usage not preserved: %+v", res.Usage)
+	}
+}
+
+func TestOpenAIAnswerStreamWithholdsUnknownCitation(t *testing.T) {
+	answerJSON := `{"grounded":true,"need_human":false,"confidence":0.91,"cited_faq_ids":["faq-fabricated"],"answer":"不应展示的回答"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{"content": answerJSON}}},
+		})
+		_, _ = w.Write([]byte("data: " + string(chunk) + "\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 500, 5*time.Second)
+	var deltas []string
+	res, err := client.Answer(context.Background(), AnswerRequest{
+		Question:            "需要准备什么材料？",
+		FAQs:                []FAQContext{{ID: "faq-1"}},
+		AllowedFAQIDs:       []string{"faq-1"},
+		ConfidenceThreshold: 0.55,
+		OnDelta:             func(d string) { deltas = append(deltas, d) },
+	})
+	if err != nil {
+		t.Fatalf("answer: %v", err)
+	}
+	if len(deltas) != 0 {
+		t.Fatalf("unknown-citation answers must not stream text, got %q", deltas)
+	}
+	if len(res.CitedFAQIDs) != 1 || res.CitedFAQIDs[0] != "faq-fabricated" {
+		t.Fatalf("final validation needs the raw citation for the service gate: %+v", res)
+	}
+}
+
+func TestOpenAIAnswerStreamFallsBackWithoutStreamOptions(t *testing.T) {
+	var calls int
+	answerJSON := `{"grounded":true,"need_human":false,"confidence":0.91,"cited_faq_ids":["faq-1"],"answer":"兼容回答"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var req map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if _, ok := req["stream_options"]; ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"stream_options is not supported"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{"content": answerJSON}}},
+		})
+		_, _ = w.Write([]byte("data: " + string(chunk) + "\n\ndata: [DONE]\n\n"))
+	}))
+	defer srv.Close()
+
+	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 500, 5*time.Second)
+	var streamed strings.Builder
+	res, err := client.Answer(context.Background(), AnswerRequest{
+		Question:            "多久能办完？",
+		FAQs:                []FAQContext{{ID: "faq-1"}},
+		AllowedFAQIDs:       []string{"faq-1"},
+		ConfidenceThreshold: 0.55,
+		OnDelta:             func(d string) { streamed.WriteString(d) },
+	})
+	if err != nil {
+		t.Fatalf("expected stream_options fallback to succeed, got %v", err)
+	}
+	if calls != 2 || res.Answer != "兼容回答" || streamed.String() != "兼容回答" {
+		t.Fatalf("calls=%d result=%+v streamed=%q", calls, res, streamed.String())
+	}
+}
+
+func TestOpenAIReportsNonStreamUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"intent":"question","confidence":0.9,"reason":"咨询","search_query":"办理"}`}}},
+			"usage":   map[string]any{"prompt_tokens": 30, "completion_tokens": 12, "total_tokens": 42},
+		})
+	}))
+	defer srv.Close()
+
+	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 300, 5*time.Second)
+	res, err := client.ClassifyIntent(context.Background(), nil, "如何办理？")
+	if err != nil {
+		t.Fatalf("classify: %v", err)
+	}
+	if res.Usage.PromptTokens != 30 || res.Usage.CompletionTokens != 12 || res.Usage.TotalTokens != 42 {
+		t.Fatalf("provider usage not preserved: %+v", res.Usage)
 	}
 }
 
@@ -214,7 +306,7 @@ func TestOpenAIAnswerStreamWithheldWhenHandoff(t *testing.T) {
 	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 500, 5*time.Second)
 	var deltas []string
 	res, err := client.Answer(context.Background(), AnswerRequest{
-		Question:            "帮我查一下我的订单状态",
+		Question:            "帮我核实一下我的具体办理进度",
 		FAQs:                []FAQContext{{ID: "faq-1"}},
 		ConfidenceThreshold: 0.55,
 		OnDelta:             func(d string) { deltas = append(deltas, d) },
@@ -252,7 +344,7 @@ func TestOpenAIAnswerStreamFallsBackToBuffered(t *testing.T) {
 	client := NewOpenAIClient(srv.URL, "k", "m", 0.2, 500, 5*time.Second)
 	var deltas []string
 	res, err := client.Answer(context.Background(), AnswerRequest{
-		Question:            "退款多久到账？",
+		Question:            "办理需要多久？",
 		FAQs:                []FAQContext{{ID: "faq-1"}},
 		ConfidenceThreshold: 0.55,
 		OnDelta:             func(d string) { deltas = append(deltas, d) },
@@ -270,19 +362,21 @@ func TestOpenAIAnswerStreamFallsBackToBuffered(t *testing.T) {
 
 func TestDemoEngineFollowUpAndOutOfScope(t *testing.T) {
 	d := NewDemoEngine()
-	hist := []Message{{Role: "user", Content: "我昨天申请了退款，钱什么时候能到账？"}, {Role: "assistant", Content: "..."}}
-	res, _ := d.ClassifyIntent(context.Background(), hist, "那用银行卡呢？")
-	if res.Intent != IntentRefund {
-		t.Fatalf("expected follow-up to stay refund, got %+v", res)
+	p := testProfile()
+	ctx := WithBusinessProfile(context.Background(), p)
+	hist := []Message{{Role: "user", Content: "厨房漏水，设施坏了要报修"}, {Role: "assistant", Content: "..."}}
+	res, _ := d.ClassifyIntent(ctx, hist, "那多久能修好？")
+	if res.Intent != "repair" {
+		t.Fatalf("expected follow-up to stay repair, got %+v", res)
 	}
-	if !strings.Contains(res.SearchQuery, "退款") || !strings.Contains(res.SearchQuery, "银行卡") {
+	if !strings.Contains(res.SearchQuery, "漏水") || !strings.Contains(res.SearchQuery, "多久") {
 		t.Fatalf("expected rewritten search query to include context, got %q", res.SearchQuery)
 	}
-	res2, _ := d.ClassifyIntent(context.Background(), hist, "我的快递三天没更新了")
-	if res2.Intent != IntentOrderQuery {
-		t.Fatalf("explicit new domain must override old context, got %+v", res2)
+	res2, _ := d.ClassifyIntent(ctx, hist, "具体流程怎么走")
+	if res2.Intent != "question" {
+		t.Fatalf("explicit new intent must override old context, got %+v", res2)
 	}
-	ans, _ := d.Answer(context.Background(), AnswerRequest{})
+	ans, _ := d.Answer(ctx, AnswerRequest{})
 	if !ans.NeedHuman || ans.Grounded {
 		t.Fatalf("empty knowledge must hand off, got %+v", ans)
 	}

@@ -1,4 +1,4 @@
-name: aster-support
+name: aster-ai-helpdesk
 
 services:
   postgres:
@@ -41,6 +41,10 @@ services:
   api:
     build:
       context: ./backend
+      args:
+        VERSION: ${APP_VERSION:-1.1.0}
+        COMMIT: ${APP_COMMIT:-unknown}
+        BUILD_DATE: ${APP_BUILD_DATE:-unknown}
     environment:
       APP_ENV: ${APP_ENV:-production}
       PORT: "8080"
@@ -82,6 +86,10 @@ services:
       FAQ_RECONCILE_INTERVAL_SECONDS: ${FAQ_RECONCILE_INTERVAL_SECONDS:-300}
       CHAT_RATE_LIMIT: ${CHAT_RATE_LIMIT:-30}
       CHAT_RATE_WINDOW_SECONDS: ${CHAT_RATE_WINDOW_SECONDS:-60}
+      WEBHOOK_POLL_INTERVAL_SECONDS: ${WEBHOOK_POLL_INTERVAL_SECONDS:-3}
+      WEBHOOK_ALLOW_PRIVATE_ADDRESSES: ${WEBHOOK_ALLOW_PRIVATE_ADDRESSES:-false}
+      CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES: ${CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES:-false}
+      CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS: ${CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS:-2}
     depends_on:
       postgres:
         condition: service_healthy

@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  Download,
   History,
   LogIn,
   MessageSquareText,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
+  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -19,7 +22,8 @@ import { INTENT_META, STATUS_LIST, STATUS_META } from './meta';
 import { useAuth } from '../auth';
 import { StatusBadge } from './components/Badges';
 import { StarRating } from '../../shared/ui/StarRating';
-import { Spinner } from '../../shared/ui/Modal';
+import { Modal, Spinner } from '../../shared/ui/Modal';
+import { useToast } from '../../shared/providers/ToastContext';
 
 function EmptyBlock({ icon: Icon, title, action }: { icon: LucideIcon; title: string; action: ReactNode }) {
   return (
@@ -50,13 +54,21 @@ function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void
 
 export function HistoryPage() {
   const navigate = useNavigate();
-  const { user, loading: authLoading, authVersion, openAuth } = useAuth();
+  const toast = useToast();
+  const { user, loading: authLoading, authVersion, openAuth, logout } = useAuth();
 
   const [items, setItems] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ConversationStatus>('all');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirmText, setConfirmText] = useState('');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -95,6 +107,59 @@ export function HistoryPage() {
     });
   }, [items, search, statusFilter]);
 
+  async function exportMyData() {
+    setExporting(true);
+    try {
+      const { blob, filename } = await conversationApi.exportAccount();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success('个人数据导出已开始下载');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '导出个人数据失败');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function deleteConversation(c: ConversationSummary) {
+    if (!window.confirm(`永久删除对话「${c.title}」？\n其中的消息、评分和工单将一并删除，无法恢复。`)) return;
+    setDeletingId(c.id);
+    try {
+      await conversationApi.deleteConversation(c.id);
+      setItems((list) => list.filter((item) => item.id !== c.id));
+      toast.success('对话已永久删除');
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '删除对话失败');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  async function deleteMyAccount() {
+    if (!password || confirmText !== 'DELETE') return;
+    setAccountBusy(true);
+    setAccountError('');
+    try {
+      await conversationApi.deleteAccount(password);
+      setDeleteAccountOpen(false);
+      setPassword('');
+      setConfirmText('');
+      await logout();
+      toast.success('账号及关联对话数据已永久删除');
+      navigate('/');
+    } catch (err) {
+      setAccountError(err instanceof ApiError ? err.message : '注销账号失败，请稍后重试');
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-[1000px] px-4 pb-16 pt-3 sm:px-7">
       <div className="flex items-center justify-between gap-4">
@@ -106,6 +171,36 @@ export function HistoryPage() {
           </button>
         )}
       </div>
+
+      {user && (
+        <div className="card mt-4 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div>
+            <p className="text-[13px] font-semibold text-ink">我的数据</p>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-400">
+              可导出账号、对话、引用和评分副本；也可删除单条对话或永久注销账号。注销后数据不可恢复。
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button type="button" className="btn-outline btn-sm px-3 py-2" onClick={() => void exportMyData()} disabled={exporting}>
+              {exporting ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />}
+              {exporting ? '导出中…' : '导出我的数据'}
+            </button>
+            <button
+              type="button"
+              className="btn-outline btn-sm px-3 py-2 hover:border-coral-200 hover:bg-coral-50 hover:text-coral-600"
+              onClick={() => {
+                setAccountError('');
+                setPassword('');
+                setConfirmText('');
+                setDeleteAccountOpen(true);
+              }}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              注销账号
+            </button>
+          </div>
+        </div>
+      )}
 
       {user && items.length > 0 && (
         <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -224,32 +319,46 @@ export function HistoryPage() {
         ) : (
           <div className="space-y-2.5">
             {filtered.map((c) => (
-              <button
+              <div
                 key={c.id}
-                type="button"
-                onClick={() => navigate(`/?c=${c.id}`)}
-                className="card group flex w-full items-center gap-4 p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-sand-300 hover:shadow-lift sm:p-5"
+                className="card group flex w-full items-center gap-1 p-2 transition-all duration-200 hover:-translate-y-0.5 hover:border-sand-300 hover:shadow-lift sm:gap-2"
               >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                    <h3 className="min-w-0 truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{c.title}</h3>
-                    <StatusBadge status={c.status} size="sm" />
+                <button
+                  type="button"
+                  onClick={() => navigate(`/?c=${c.id}`)}
+                  className="flex min-w-0 flex-1 items-center gap-4 rounded-xl p-2 text-left sm:p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                      <h3 className="min-w-0 truncate text-[14px] font-semibold tracking-[-0.01em] text-ink">{c.title}</h3>
+                      <StatusBadge status={c.status} size="sm" />
+                    </div>
+                    <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-ink-400">
+                      {clampText(c.last_message || '暂无消息', 120)}
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-400">
+                      <span>{relativeTime(c.updated_at)}</span>
+                      {typeof c.rating_score === 'number' && c.rating_score > 0 && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <StarRating value={c.rating_score} size="xs" />
+                          <span className="font-mono text-ink-500">{c.rating_score}.0</span>
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-ink-400">
-                    {clampText(c.last_message || '暂无消息', 120)}
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-400">
-                    <span>{relativeTime(c.updated_at)}</span>
-                    {typeof c.rating_score === 'number' && c.rating_score > 0 && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <StarRating value={c.rating_score} size="xs" />
-                        <span className="font-mono text-ink-500">{c.rating_score}.0</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-ink-300 transition group-hover:translate-x-0.5 group-hover:text-ink" />
-              </button>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-ink-300 transition group-hover:translate-x-0.5 group-hover:text-ink" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void deleteConversation(c)}
+                  disabled={deletingId === c.id}
+                  className="mr-1 shrink-0 rounded-lg p-2 text-ink-300 transition hover:bg-coral-50 hover:text-coral-600 disabled:opacity-50"
+                  title="删除该对话"
+                  aria-label={`删除对话 ${c.title}`}
+                >
+                  {deletingId === c.id ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+                </button>
+              </div>
             ))}
             {loading && (
               <p className="flex items-center justify-center gap-2 py-3 text-xs font-medium text-ink-400">
@@ -260,6 +369,68 @@ export function HistoryPage() {
           </div>
         )}
       </div>
+
+      <Modal
+        open={deleteAccountOpen}
+        onClose={() => {
+          if (!accountBusy) setDeleteAccountOpen(false);
+        }}
+        size="sm"
+        title="永久注销账号"
+        footer={
+          <>
+            <button className="btn-outline" onClick={() => setDeleteAccountOpen(false)} disabled={accountBusy}>
+              取消
+            </button>
+            <button
+              className="btn-coral"
+              onClick={() => void deleteMyAccount()}
+              disabled={accountBusy || !password || confirmText !== 'DELETE'}
+            >
+              {accountBusy && <Spinner />}
+              永久注销
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-[12.5px] leading-relaxed text-ink-500">
+            此操作不可恢复。账号、全部对话与消息、评分、人工工单和登录会话将一并删除；已发送给外部系统的 Webhook 或人工留存副本不在本系统可删除范围内。
+          </p>
+          <div>
+            <label className="label" htmlFor="delete-account-password">
+              当前密码
+            </label>
+            <input
+              id="delete-account-password"
+              type="password"
+              className="input"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={accountBusy}
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="delete-account-confirm">
+              输入 <code>DELETE</code> 确认
+            </label>
+            <input
+              id="delete-account-confirm"
+              className="input font-mono"
+              value={confirmText}
+              onChange={(e) => setConfirmText(e.target.value)}
+              disabled={accountBusy}
+              autoComplete="off"
+            />
+          </div>
+          {accountError && (
+            <div className="rounded-xl border border-coral-200 bg-coral-50 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-coral-600">
+              {accountError}
+            </div>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

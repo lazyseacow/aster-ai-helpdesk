@@ -1,15 +1,12 @@
 package identity
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
-	"aster-support/internal/platform/config"
+	"aster-ai-helpdesk/internal/platform/config"
 )
 
 const testJWTSecret = "unit-test-secret-at-least-16-chars"
@@ -51,9 +48,9 @@ func TestSessionScopeIsolation(t *testing.T) {
 	}
 }
 
-func TestLegacyTokenWithoutScopeIsRejected(t *testing.T) {
-	// Tokens minted before the customer/admin split have no scope claim.
-	legacy, err := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
+func TestTokenWithoutScopeIsRejected(t *testing.T) {
+	// Every session token must carry an explicit scope claim.
+	unscoped, err := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{
 		UserID: "user-1",
 		Role:   "customer",
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -64,11 +61,11 @@ func TestLegacyTokenWithoutScopeIsRejected(t *testing.T) {
 		},
 	}).SignedString([]byte(testJWTSecret))
 	if err != nil {
-		t.Fatalf("sign legacy token: %v", err)
+		t.Fatalf("sign unscoped token: %v", err)
 	}
 	for _, scope := range []string{scopeCustomer, scopeAdmin} {
-		if _, err := parseSessionClaims(legacy, testJWTSecret, scope); err == nil {
-			t.Fatalf("legacy token without scope must be rejected for scope %q", scope)
+		if _, err := parseSessionClaims(unscoped, testJWTSecret, scope); err == nil {
+			t.Fatalf("token without scope must be rejected for scope %q", scope)
 		}
 	}
 }
@@ -117,21 +114,5 @@ func TestExpiredTokenIsRejected(t *testing.T) {
 	}))
 	if err == nil || parsed.Valid {
 		t.Fatal("token must be invalid once its expiry has passed")
-	}
-}
-
-func TestGuestSessionEndpointIsDisabled(t *testing.T) {
-	s := testHandler()
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/auth/guest", nil)
-	s.HandleGuest(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("guest endpoint must be disabled: status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "login_required") {
-		t.Fatalf("guest endpoint should explain login is required: %s", rec.Body.String())
-	}
-	if got := rec.Result().Cookies(); len(got) != 0 {
-		t.Fatalf("disabled guest endpoint must not issue a session cookie, got %d", len(got))
 	}
 }

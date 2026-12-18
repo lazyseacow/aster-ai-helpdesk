@@ -15,7 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"aster-support/internal/platform/apperr"
+	"aster-ai-helpdesk/internal/platform/apperr"
 )
 
 type apiErrorBody struct {

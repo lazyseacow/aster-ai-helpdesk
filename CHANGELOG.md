@@ -1,0 +1,41 @@
+# Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的结构，生产增量记录见 `docs/PRODUCTION_AUDIT_ROUND*.md`。
+
+## [1.1.0] - 2026-12-17
+
+这是 Aster 五项生产改造的汇总候选版本，当前工作树尚未提交/打 tag；远端 CI 记录待仓库具备 remote 后补跑。升级前请先备份并阅读 [RELEASE_NOTES_v1.1.0.md](docs/RELEASE_NOTES_v1.1.0.md)。
+
+### Added
+
+- **多工作区隔离**：`workspaces`、19 张业务表 `workspace_id`、FORCE RLS、非 superuser `aster_app`、工作区化唯一约束；JWT/session workspace claim；工作区创建 API；`/api/meta?workspace=`；问答缓存、索引锁、Qdrant payload/filter、realtime topic、presence key、FAQ/Webhook worker 全工作区化。
+- **来源文档与 chunk 引用**：文本文档与 SSRF-safe 静态网页导入、分块预览、草稿/新版本、审核发布、过期/过短/重复/相似提示、FAQ chunk 回溯与引用卡片。
+- **数据生命周期**：异步账号导出任务、24 小时产物与 10 分钟下载令牌；法律保留（会话/审计）；`aster-retention` dry-run/分批清理 CLI；保留期与外部副本删除流程文档。
+- **可观测性**：持久化消息用量/成本/阶段耗时、usage API/页面、真实 p95 直方图、队列积压 gauge、Prometheus 规则、Alertmanager 通知演练。
+- **人工协作与 SLA**：团队/成员、工单团队/个人分配、默认 SLA 首响/解决时限、动态逾期标记、`sla.breached` Webhook 通知与每阶段去重。
+- **外部渠道入站与回复**：`email` / `im` / `webhook` 网关签名入站、±5 分钟时间戳窗口、HMAC 校验、外部消息 ID 幂等、外部发件人/会话映射、入站即进入人工队列；可选 `reply_url` 将人工回复经持久化 outbox 异步签名回调网关（退避重试、去重）。
+- **发布工程**：`VERSION`、`/api/version` 构建信息、Docker build args、Go 覆盖率门禁（≥20%）、PR/Issue 模板、tag 发布 workflow、`docs/RELEASE_NOTES_v1.1.0.md`。
+
+### Changed
+
+- Webhook 支持事件新增 `sla.breached`；管理端 HandoffsPage 展示团队与 SLA 逾期；客户导出前端改为异步任务轮询后凭短时令牌下载。
+- 客户与管理员登录/注册表单新增工作区 slug 输入并记住选择；公开 `/api/meta` 按所选工作区加载画像（切换需重新登录/重新加载）。
+- 备份恢复演练扩展到 30 张表，包含工作区、异步导出、团队/SLA、渠道绑定/映射/outbox。
+
+### Security
+
+- 工作区 RLS 在非 superuser 角色上强制；应用不能以 superuser 连接绕过隔离。
+- 渠道入站使用常量时间 HMAC 比较、时间戳防重放、1 MiB 请求体上限；导出令牌只存哈希、`Cache-Control: no-store`。
+- 法律保留阻止客户删除会话/注销账号与保留期清理。
+
+### Known limitations
+
+- 真实 SMTP/IMAP、飞书/企微等 provider SDK 协议适配与投递回执未实现；当前支持通用签名网关的入站与回复回调 outbox。
+- SLA 通知仅到 Webhook outbox，没有自动升级、邮件/IM 直发、预警阈值或 `aster_sla_*` 指标。
+- 导出 payload 存 PostgreSQL JSONB，尚未对象存储/分片流式；worker 多副本大 backlog 未压测。
+- 前端登录/注册表单已支持工作区 slug 并记忆选择；管理端「集成与 API」可管理入站渠道，「团队与审计」可管理团队/成员与默认 SLA；尚无顶栏工作区切换器与租户配额；每个用户仍属单一工作区。
+- 远端 GitHub Actions 未实跑（工作树无 remote/未推送）；`go test -race` 仅在 CI 配置、未在本机验证（无 gcc）。
+
+## Earlier increments
+
+第 1–4 轮的引用证据门禁、画像版本/回滚、FAQ 有效期与来源 URL、备份恢复演练基础、可观测性持久化等增量记录见 `docs/PRODUCTION_AUDIT_ROUND*.md`。

@@ -7,7 +7,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"aster-support/internal/platform/apperr"
+	"aster-ai-helpdesk/internal/platform/apperr"
 )
 
 func (s *Repository) SeedAdmin(ctx context.Context, name, email, password string) (User, error) {
@@ -20,11 +20,17 @@ func (s *Repository) SeedAdmin(ctx context.Context, name, email, password string
 			if !existing.IsGuest && existing.PasswordHash != "" {
 				return User{}, fmt.Errorf("ADMIN_EMAIL %s already belongs to a registered customer account; refusing to promote it to admin", email)
 			}
-			if _, err := s.db.Pool().Exec(ctx, `UPDATE users SET role = 'admin', is_guest = FALSE, updated_at = now() WHERE id = $1::uuid`, existing.ID); err != nil {
+			if _, err := s.db.Pool(ctx).Exec(ctx, `UPDATE users SET role = 'admin', is_guest = FALSE, updated_at = now() WHERE id = $1::uuid`, existing.ID); err != nil {
 				return User{}, err
 			}
 			existing.Role = "admin"
 			existing.IsGuest = false
+		}
+		if existing.AdminRole == "" {
+			if _, err := s.db.Pool(ctx).Exec(ctx, `UPDATE users SET admin_role = 'owner', updated_at = now() WHERE id = $1::uuid AND role = 'admin' AND admin_role IS NULL`, existing.ID); err != nil {
+				return User{}, err
+			}
+			existing.AdminRole = "owner"
 		}
 		return existing.User, nil
 	}

@@ -4,30 +4,40 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net/url"
+	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
-	"aster-support/internal/platform/apperr"
-	"aster-support/internal/platform/vector"
+	"aster-ai-helpdesk/internal/platform/apperr"
+	"aster-ai-helpdesk/internal/platform/vector"
 )
 
 type Service struct {
-	repo      *Repository
-	retriever *Retriever
-	vec       *vector.Client
+	repo              *Repository
+	retriever         *Retriever
+	vec               *vector.Client
+	fetchAllowPrivate bool
 }
 
-func NewService(repo *Repository, retriever *Retriever, vec *vector.Client) *Service {
-	return &Service{repo: repo, retriever: retriever, vec: vec}
+func NewService(repo *Repository, retriever *Retriever, vec *vector.Client, allowPrivateDocumentFetch ...bool) *Service {
+	allowPrivate := false
+	if len(allowPrivateDocumentFetch) > 0 {
+		allowPrivate = allowPrivateDocumentFetch[0]
+	}
+	return &Service{repo: repo, retriever: retriever, vec: vec, fetchAllowPrivate: allowPrivate}
 }
 
 type FAQInput struct {
-	Question         string   `json:"question"`
-	Answer           string   `json:"answer"`
-	Category         string   `json:"category"`
-	Keywords         []string `json:"keywords"`
-	SimilarQuestions []string `json:"similar_questions"`
-	IsActive         *bool    `json:"is_active"`
+	Question         string     `json:"question"`
+	Answer           string     `json:"answer"`
+	Category         string     `json:"category"`
+	Keywords         []string   `json:"keywords"`
+	SimilarQuestions []string   `json:"similar_questions"`
+	IsActive         *bool      `json:"is_active"`
+	SourceURL        string     `json:"source_url,omitempty"`
+	ValidUntil       *time.Time `json:"valid_until,omitempty"`
 }
 
 type FAQResult struct {
@@ -36,13 +46,9 @@ type FAQResult struct {
 	Warning string `json:"warning,omitempty"`
 }
 
-func validCategory(c string) bool {
-	switch c {
-	case "refund", "order_query", "tech_support", "general":
-		return true
-	}
-	return false
-}
+var categorySlugRe = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+func validCategory(c string) bool { return categorySlugRe.MatchString(c) }
 
 func normalizeList(items []string, maxItems, maxRunes int) []string {
 	out := make([]string, 0, len(items))
@@ -72,6 +78,9 @@ func normalizeFAQInput(in FAQInput) (FAQInput, error) {
 	in.Question = strings.TrimSpace(in.Question)
 	in.Answer = strings.TrimSpace(in.Answer)
 	in.Category = strings.TrimSpace(in.Category)
+	if in.Category == "" {
+		in.Category = "general"
+	}
 	if n := utf8.RuneCountInString(in.Question); n < 3 || n > 200 {
 		return in, &apperr.ValidationError{Msg: "问题长度需在 3–200 个字符之间"}
 	}
@@ -79,10 +88,24 @@ func normalizeFAQInput(in FAQInput) (FAQInput, error) {
 		return in, &apperr.ValidationError{Msg: "答案长度需在 10–5000 个字符之间"}
 	}
 	if !validCategory(in.Category) {
-		return in, &apperr.ValidationError{Msg: "分类不合法，应为 refund / order_query / tech_support / general"}
+		return in, &apperr.ValidationError{Msg: "分类 key 不合法，应为小写字母开头的 slug（可包含数字、_、-）"}
 	}
 	in.Keywords = normalizeList(in.Keywords, 20, 40)
 	in.SimilarQuestions = normalizeList(in.SimilarQuestions, 10, 200)
+	in.SourceURL = strings.TrimSpace(in.SourceURL)
+	if utf8.RuneCountInString(in.SourceURL) > 500 {
+		return in, &apperr.ValidationError{Msg: "知识来源 URL 不能超过 500 个字符"}
+	}
+	if in.SourceURL != "" {
+		u, err := url.Parse(in.SourceURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return in, &apperr.ValidationError{Msg: "知识来源 URL 必须是有效的 http(s) 地址"}
+		}
+	}
+	if in.ValidUntil != nil {
+		t := in.ValidUntil.UTC()
+		in.ValidUntil = &t
+	}
 	return in, nil
 }
 
@@ -102,6 +125,7 @@ func (s *Service) CreateFAQ(ctx context.Context, in FAQInput) (*FAQResult, error
 	created, err := s.repo.CreateFAQ(ctx, FAQ{
 		Question: in.Question, Answer: in.Answer, Category: in.Category,
 		Keywords: in.Keywords, SimilarQuestions: in.SimilarQuestions, IsActive: active,
+		SourceURL: in.SourceURL, ValidUntil: in.ValidUntil,
 	})
 	if err != nil {
 		return nil, err
@@ -134,6 +158,7 @@ func (s *Service) UpdateFAQ(ctx context.Context, id string, in FAQInput) (*FAQRe
 	updated, err := s.repo.UpdateFAQ(ctx, FAQ{
 		ID: id, Question: in.Question, Answer: in.Answer, Category: in.Category,
 		Keywords: in.Keywords, SimilarQuestions: in.SimilarQuestions, IsActive: active,
+		SourceURL: in.SourceURL, ValidUntil: in.ValidUntil,
 	})
 	if err != nil {
 		return nil, err

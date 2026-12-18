@@ -3,14 +3,15 @@ package conversation
 import (
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"aster-support/internal/identity"
-	"aster-support/internal/platform/apperr"
-	"aster-support/internal/platform/httpx"
-	"aster-support/internal/platform/realtime"
+	"aster-ai-helpdesk/internal/identity"
+	"aster-ai-helpdesk/internal/platform/apperr"
+	"aster-ai-helpdesk/internal/platform/httpx"
+	"aster-ai-helpdesk/internal/platform/realtime"
 )
 
 func parseDateParam(raw string, loc *time.Location, endExclusive bool) (*time.Time, error) {
@@ -33,11 +34,12 @@ type validationErr struct{ msg string }
 func (e *validationErr) Error() string { return e.msg }
 
 func validIntentFilter(v string) bool {
-	switch v {
-	case "", "refund", "order_query", "tech_support", "other":
+	if v == "" {
 		return true
 	}
-	return false
+	// Intent keys are configured per service profile; filtering only requires
+	// a bounded, safe key rather than a hardcoded industry list.
+	return regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`).MatchString(v)
 }
 
 func validStatusFilter(v string) bool {
@@ -145,7 +147,8 @@ func (s *Handler) HandleAdminClaimTicket(w http.ResponseWriter, r *http.Request)
 	}
 	// The customer's banner flips to "人工客服已接入" without waiting for a poll.
 	s.publishConv(ticket.ConversationID, realtime.Event{Type: realtime.EventConversation})
-	s.publishAdminTickets(ticket.ConversationID)
+	s.publishAdminTickets(r.Context(), ticket.ConversationID)
+	s.emit(r.Context(), "conversation.updated", map[string]any{"conversation_id": ticket.ConversationID, "status": "human", "assigned_to": identity.CurrentUser(r).ID})
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ticket": ticket})
 }
 
@@ -184,7 +187,8 @@ func (s *Handler) HandleAdminSendAgentMessage(w http.ResponseWriter, r *http.Req
 	}
 	// Deliver the reply to the customer's open stream immediately.
 	s.publishConv(msg.ConversationID, realtime.Event{Type: realtime.EventMessage, Role: "agent"})
-	s.publishAdminTickets(msg.ConversationID)
+	s.publishAdminTickets(r.Context(), msg.ConversationID)
+	s.emit(r.Context(), "message.created", map[string]any{"conversation_id": msg.ConversationID, "role": "agent"})
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"message": msg, "ticket": ticket})
 }
 
@@ -200,6 +204,36 @@ func (s *Handler) HandleAdminResolveTicket(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.publishConv(ticket.ConversationID, realtime.Event{Type: realtime.EventConversation})
-	s.publishAdminTickets(ticket.ConversationID)
+	s.publishAdminTickets(r.Context(), ticket.ConversationID)
+	s.emit(r.Context(), "conversation.updated", map[string]any{"conversation_id": ticket.ConversationID, "status": "resolved"})
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ticket": ticket})
+}
+
+type legalHoldInput struct {
+	Held   bool   `json:"held"`
+	Reason string `json:"reason"`
+}
+
+func (s *Handler) HandleAdminSetLegalHold(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !httpx.ValidUUID(id) {
+		httpx.WriteError(w, http.StatusNotFound, "not_found", "会话不存在")
+		return
+	}
+	var in legalHoldInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.WriteServiceError(w, err)
+		return
+	}
+	in.Reason = strings.TrimSpace(in.Reason)
+	if in.Held && (in.Reason == "" || utf8.RuneCountInString(in.Reason) > 300) {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "设置法律保留时需填写 1–300 字符的原因")
+		return
+	}
+	conv, err := s.store.SetLegalHold(r.Context(), id, in.Held, in.Reason)
+	if err != nil {
+		httpx.WriteServiceError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"conversation": conv})
 }

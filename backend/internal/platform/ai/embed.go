@@ -26,29 +26,19 @@ func NewLocalEmbedder(dim int) *LocalEmbedder {
 func (e *LocalEmbedder) Name() string { return "local-hash" }
 func (e *LocalEmbedder) Dim() int     { return e.dim }
 
-// synonymGroups maps colloquial expressions to canonical support vocabulary so
-// that queries like "钱什么时候退回来" retrieve the "退款到账时间" article.
+// synonymGroups contains only cross-industry wording variants. Business
+// vocabulary belongs in each FAQ's keywords/similar questions and is embedded
+// directly, so the local embedder stays domain-neutral.
 var synonymGroups = [][]string{
-	{"退款", "退钱", "退费", "返款", "退回来", "钱什么时候退", "退回", "申请售后", "退货", "退掉"},
-	{"到账", "到帐", "入账", "收到钱", "多久能退", "几天能退", "什么时候能收到"},
-	{"物流", "快递", "运单", "配送", "包裹", "到哪了", "到哪一步", "签收", "揽收"},
-	{"订单", "单号", "购买记录", "下单", "买的", "订单号"},
-	{"发票", "开票", "票据", "抬头", "税号", "专票"},
-	{"取消订单", "取消", "撤销", "不要了", "退订", "拒收"},
-	{"地址", "收货地址", "收件地址", "改地址", "修改地址"},
-	{"登录", "登陆", "登不上", "登录不了", "密码", "忘记密码", "账号锁定"},
-	{"闪退", "崩溃", "卡死", "黑屏", "打不开", "用不了", "卡顿", "卡住", "打不开软件"},
-	{"验证码", "短信", "校验码", "短信验证码", "收不到"},
-	{"支付", "付款", "扣款", "扣费", "付不了", "付不了款", "扣了两次", "重复扣款"},
-	{"蓝牙", "配对", "连接", "连不上", "连接不上", "设备", "智能设备"},
+	{"账号", "帐号", "账户", "用户"},
+	{"登录", "登陆", "登不上", "登录不了", "忘记密码", "密码错误", "账号锁定"},
+	{"验证码", "校验码", "短信验证码"},
+	{"密码", "口令", "登录密码"},
 	{"人工", "人工客服", "转人工", "客服", "客服电话"},
-	{"优惠券", "优惠", "满减", "折扣", "折扣券", "用不了券"},
-	{"积分", "积分抵扣", "积分过期", "会员积分", "积分兑换"},
-	{"发货", "出库", "寄出", "多久发货", "什么时候发货", "预售"},
+	{"故障", "报错", "错误", "异常", "有问题", "不能使用", "用不了", "没反应"},
 	{"注销", "注销账号", "删号", "删除账号", "账号注销"},
-	{"运费", "邮费", "运费险", "退货运费"},
-	{"发票", "电子发票", "增值税发票", "开票"},
-	{"部分退款", "差价", "只退一件", "一件退货", "分摊"},
+	{"申请", "提交", "办理", "发起"},
+	{"取消", "撤销", "终止", "关闭"},
 }
 
 type feature struct {
@@ -104,8 +94,8 @@ func extractFeatures(lower string) []feature {
 		}
 	}
 
-	// Domain synonym expansion: when any phrase in a group appears, add all
-	// canonical terms with a stronger weight.
+	// Cross-industry wording expansion: when any phrase in a group appears, add
+	// all related terms with a stronger weight.
 	for _, group := range synonymGroups {
 		hit := false
 		for _, term := range group {

@@ -31,6 +31,14 @@ const (
 	TopicAdmin = "admin"
 )
 
+// AdminTopic returns the workspace-scoped admin queue topic.
+func AdminTopic(workspaceID string) string {
+	if workspaceID == "" {
+		return TopicAdmin
+	}
+	return "admin:" + workspaceID
+}
+
 // ConversationTopic returns the topic a conversation's viewers subscribe to.
 func ConversationTopic(conversationID string) string { return "conv:" + conversationID }
 

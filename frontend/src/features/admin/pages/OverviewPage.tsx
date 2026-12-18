@@ -24,7 +24,7 @@ import {
   Star,
 } from 'lucide-react';
 import { adminApi, ApiError } from '../api';
-import type { Overview } from '../types';
+import type { Overview, UsageOverview } from '../types';
 import { fixed, pct, relativeTime, clampText } from '../../../shared/lib/format';
 import { INTENT_META, STATUS_META, STATUS_LIST } from '../../conversation';
 import type { ConversationStatus, Intent } from '../../conversation';
@@ -128,6 +128,7 @@ function CardSkeleton() {
 export function OverviewPage() {
   const [days, setDays] = useState(14);
   const [data, setData] = useState<Overview | null>(null);
+  const [usage, setUsage] = useState<UsageOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -141,9 +142,10 @@ export function OverviewPage() {
       else setLoading(true);
       setError('');
       try {
-        const res = await adminApi.overview(range);
+        const [res, usageRes] = await Promise.all([adminApi.overview(range), adminApi.usage(range)]);
         if (seq !== requestSeqRef.current) return;
         setData(res);
+        setUsage(usageRes);
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
         setError(err instanceof ApiError ? err.message : '加载运营数据失败');
@@ -278,6 +280,59 @@ export function OverviewPage() {
               }
             />
           </div>
+
+          <SectionCard
+            title="模型用量与成本"
+            right={<span className="text-[11px] font-medium text-ink-400">近 {days} 天 · 供应商实际返回的 Token</span>}
+          >
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-2xl border border-sand-200 bg-sand-50/60 p-4">
+                <p className="text-[11px] font-bold text-ink-400">总 Token</p>
+                <p className="mt-1 font-num text-[22px] font-extrabold text-ink">
+                  {usage ? usage.total_tokens.toLocaleString('zh-CN') : '—'}
+                </p>
+                <p className="mt-1 text-[11px] text-ink-400">
+                  输入 {usage ? usage.prompt_tokens.toLocaleString('zh-CN') : '—'} · 输出{' '}
+                  {usage ? usage.completion_tokens.toLocaleString('zh-CN') : '—'}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-sand-200 bg-sand-50/60 p-4">
+                <p className="text-[11px] font-bold text-ink-400">估算成本</p>
+                <p className="mt-1 font-num text-[22px] font-extrabold text-ink">
+                  {usage ? `$${fixed(usage.estimated_cost_usd, 4)}` : '—'}
+                </p>
+                <p className="mt-1 text-[11px] text-ink-400">按部署方配置单价估算，未定价时为 0</p>
+              </div>
+              <div className="rounded-2xl border border-sand-200 bg-sand-50/60 p-4">
+                <p className="text-[11px] font-bold text-ink-400">平均首字延迟</p>
+                <p className="mt-1 font-num text-[22px] font-extrabold text-ink">
+                  {usage && usage.avg_first_token_ms > 0 ? `${fixed(usage.avg_first_token_ms, 0)} ms` : '—'}
+                </p>
+                <p className="mt-1 text-[11px] text-ink-400">仅统计实际流式发出的回答</p>
+              </div>
+              <div className="rounded-2xl border border-sand-200 bg-sand-50/60 p-4">
+                <p className="text-[11px] font-bold text-ink-400">模型消息</p>
+                <p className="mt-1 font-num text-[22px] font-extrabold text-ink">
+                  {usage ? usage.model_messages.toLocaleString('zh-CN') : '—'}
+                </p>
+                <p className="mt-1 text-[11px] text-ink-400">
+                  平均回答耗时 {usage && usage.avg_answer_ms > 0 ? `${fixed(usage.avg_answer_ms, 0)} ms` : '—'}
+                </p>
+              </div>
+            </div>
+            {usage && usage.models.length > 0 && (
+              <div className="mt-4 overflow-hidden rounded-xl border border-sand-200">
+                {usage.models.map((m) => (
+                  <div key={m.model} className="flex flex-wrap items-center justify-between gap-2 border-b border-sand-200/70 px-3.5 py-2 text-[11.5px] last:border-b-0">
+                    <span className="font-mono font-semibold text-ink">{m.model}</span>
+                    <span className="text-ink-400">
+                      {m.model_messages} 条 · {m.total_tokens.toLocaleString('zh-CN')} Token · ${fixed(m.estimated_cost_usd, 4)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SectionCard>
 
           {/* Trend + intent */}
           <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">

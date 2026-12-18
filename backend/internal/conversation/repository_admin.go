@@ -18,8 +18,6 @@ type AdminConvFilter struct {
 	PageSize int
 }
 
-var intentOrder = []string{"refund", "order_query", "tech_support", "other"}
-
 func likePattern(q string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	return "%" + r.Replace(strings.TrimSpace(q)) + "%"
@@ -71,13 +69,13 @@ func (s *Repository) AdminListConversations(ctx context.Context, f AdminConvFilt
 	where := " WHERE " + strings.Join(conds, " AND ")
 
 	var total int
-	if err := s.db.Pool().QueryRow(ctx, `SELECT COUNT(*)`+summaryFrom+where, args...).Scan(&total); err != nil {
+	if err := s.db.Pool(ctx).QueryRow(ctx, `SELECT COUNT(*)`+summaryFrom+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	args = append(args, f.PageSize, (f.Page-1)*f.PageSize)
 	query := `SELECT ` + summaryCols + summaryFrom + where +
 		fmt.Sprintf(` ORDER BY c.updated_at DESC, c.id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args))
-	rows, err := s.db.Pool().Query(ctx, query, args...)
+	rows, err := s.db.Pool(ctx).Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}

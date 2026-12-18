@@ -1,22 +1,19 @@
-const PROMPTS = [
-  '我昨天申请了退款，钱什么时候能到账？',
-  '我的快递三天没更新了，怎么办？',
-  'App 打开一直闪退怎么办？',
-];
+import { SERVICE_PROFILE } from '../meta';
 
 export function WelcomeScreen({ onPrompt, disabled }: { onPrompt: (text: string) => void; disabled?: boolean }) {
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[780px] flex-col justify-center px-4 py-10 sm:px-7">
       <div className="animate-fade-up">
         <h1 className="text-[30px] font-bold leading-[1.25] tracking-[-0.03em] text-ink sm:text-[36px]">
-          你好，我是 Aster。
+          你好，我是 {SERVICE_PROFILE.assistant_name}。
           <br />
-          <span className="text-ink-300">有什么可以帮你？</span>
+          <span className="text-ink-300">请描述您的问题</span>
         </h1>
+        <p className="mt-4 max-w-[620px] text-[13.5px] leading-relaxed text-ink-500">{SERVICE_PROFILE.welcome_message}</p>
       </div>
 
-      <div className="mt-8 grid gap-2.5 sm:grid-cols-3">
-        {PROMPTS.map((question, idx) => (
+      <div className="mt-8 grid gap-2.5 sm:grid-cols-2">
+        {SERVICE_PROFILE.quick_questions.map((question, idx) => (
           <button
             key={question}
             type="button"

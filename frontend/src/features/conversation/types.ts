@@ -1,13 +1,58 @@
-export type Intent = 'refund' | 'order_query' | 'tech_support' | 'other';
+export type Intent = string;
 export type ConversationStatus = 'active' | 'handoff_pending' | 'human' | 'resolved';
 export type Role = 'user' | 'assistant' | 'agent' | 'system';
-export type Category = 'refund' | 'order_query' | 'tech_support' | 'general';
+export type Category = string;
+
+export interface ProfileIntent {
+  key: string;
+  label: string;
+  description: string;
+  keywords?: string[];
+}
+
+export interface ProfileCategory {
+  key: string;
+  label: string;
+  description: string;
+}
+
+export interface ServiceProfile {
+  brand_name: string;
+  assistant_name: string;
+  service_scope: string;
+  welcome_message: string;
+  placeholder: string;
+  quick_questions: string[];
+  intents: ProfileIntent[];
+  categories: ProfileCategory[];
+  system_guidance?: string;
+  updated_at?: string;
+}
+
+export interface MetaResponse {
+  app_name: string;
+  llm_mode: string;
+  llm_model?: string;
+  embedding_mode: string;
+  embedding_model?: string;
+  embedding_dim: number;
+  retrieval_top_k: number;
+  retrieval_min_score: number;
+  demo_data: boolean;
+  profile: ServiceProfile;
+}
 
 export interface RetrievalRef {
   faq_id: string;
   question: string;
   score: number;
   category?: string;
+  version?: number;
+  answer_excerpt?: string;
+  document_id?: string;
+  chunk_id?: string;
+  source_title?: string;
+  source_url?: string;
 }
 
 export interface Message {
@@ -46,6 +91,14 @@ export interface Ticket {
   first_response_at?: string | null;
   resolved_at?: string | null;
   updated_at: string;
+  team_id?: string | null;
+  team_name?: string;
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
+  sla_policy_id?: string | null;
+  first_response_due_at?: string | null;
+  resolution_due_at?: string | null;
+  first_response_breached?: boolean;
+  resolution_breached?: boolean;
 }
 
 export interface Conversation {

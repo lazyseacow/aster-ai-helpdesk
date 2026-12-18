@@ -1,0 +1,48 @@
+name: Bug report / 缺陷报告
+description: 报告可复现的缺陷（请勿粘贴密钥、客户隐私或生产数据）
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。请移除密钥、Token、真实客户消息与导出文件内容后再提交。
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 发生了什么，期望是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 环境/版本（/api/version 或 commit）：
+        2. 操作：
+        3. 实际结果：
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / commit
+      placeholder: v1.1.0 或 commit SHA
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响模块
+      options:
+        - 多工作区/认证
+        - 知识源/文档/RAG
+        - 数据生命周期/导出/保留期
+        - 可观测性/告警
+        - 渠道/人工 SLA
+        - 前端
+        - 部署/备份恢复
+        - 其他
+  - type: textarea
+    id: logs
+    attributes:
+      label: 已脱敏日志/请求 ID
+      render: text

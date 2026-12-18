@@ -10,12 +10,23 @@ import (
 	"time"
 	"unicode"
 
-	"aster-support/internal/platform/ai"
-	"aster-support/internal/platform/cache"
-	"aster-support/internal/platform/vector"
+	"aster-ai-helpdesk/internal/platform/ai"
+	"aster-ai-helpdesk/internal/platform/cache"
+	"aster-ai-helpdesk/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/vector"
 )
 
-const faqCacheKey = "aster:faqs:active:v1"
+func workspaceOf(ctx context.Context) string {
+	ws := database.WorkspaceID(ctx)
+	if ws == "" {
+		ws = database.DefaultWorkspaceID
+	}
+	return ws
+}
+
+func faqCacheKey(ctx context.Context) string {
+	return "aster:faqs:active:v4:" + workspaceOf(ctx)
+}
 
 type Hit struct {
 	FAQ     FAQ
@@ -58,23 +69,34 @@ func (r *Retriever) EmbedderName() string {
 
 func (r *Retriever) InvalidateFAQCache(ctx context.Context) {
 	if r.cache != nil {
-		_ = r.cache.Del(ctx, faqCacheKey)
+		_ = r.cache.Del(ctx, faqCacheKey(ctx))
 	}
 }
 
 func (r *Retriever) ActiveFAQs(ctx context.Context) ([]FAQ, error) {
+	now := time.Now()
+	filterRetrievable := func(in []FAQ) []FAQ {
+		out := make([]FAQ, 0, len(in))
+		for _, f := range in {
+			if f.RetrievableAt(now) {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
 	if r.cache != nil {
 		var cached []FAQ
-		if ok, err := r.cache.GetJSON(ctx, faqCacheKey, &cached); err == nil && ok && len(cached) > 0 {
-			return cached, nil
+		if ok, err := r.cache.GetJSON(ctx, faqCacheKey(ctx), &cached); err == nil && ok && len(cached) > 0 {
+			return filterRetrievable(cached), nil
 		}
 	}
 	faqs, err := r.repo.ListActiveFAQs(ctx)
 	if err != nil {
 		return nil, err
 	}
+	faqs = filterRetrievable(faqs)
 	if r.cache != nil && len(faqs) > 0 {
-		_ = r.cache.SetJSON(ctx, faqCacheKey, faqs, 5*time.Minute)
+		_ = r.cache.SetJSON(ctx, faqCacheKey(ctx), faqs, 5*time.Minute)
 	}
 	return faqs, nil
 }
@@ -94,13 +116,14 @@ func (r *Retriever) EmbedFAQ(ctx context.Context, f FAQ) ([]float32, error) {
 // faqPayload is the Qdrant payload stored with each FAQ vector. version is the
 // FAQ's updated_at in Unix microseconds so reconciliation can detect a stale
 // vector without comparing embeddings.
-func faqPayload(f FAQ) map[string]any {
+func faqPayload(f FAQ, workspaceID string) map[string]any {
 	return map[string]any{
-		"faq_id":    f.ID,
-		"question":  f.Question,
-		"category":  f.Category,
-		"is_active": true,
-		"version":   f.UpdatedAt.UnixMicro(),
+		"faq_id":       f.ID,
+		"question":     f.Question,
+		"category":     f.Category,
+		"is_active":    true,
+		"version":      f.UpdatedAt.UnixMicro(),
+		"workspace_id": workspaceID,
 	}
 }
 
@@ -112,6 +135,7 @@ func faqPayload(f FAQ) map[string]any {
 func (r *Retriever) ReindexAll(ctx context.Context) (int, error) {
 	var indexed int
 	err := r.withIndexLock(ctx, faqIndexLockWait, func() error {
+		wsID := workspaceOf(ctx)
 		snapshot, err := r.repo.SnapshotFAQOutbox(ctx)
 		if err != nil {
 			return fmt.Errorf("snapshot outbox: %w", err)
@@ -122,15 +146,16 @@ func (r *Retriever) ReindexAll(ctx context.Context) (int, error) {
 		}
 		active := make([]FAQ, 0, len(faqs))
 		activeIDs := make(map[string]struct{}, len(faqs))
+		now := time.Now()
 		for _, f := range faqs {
-			if f.IsActive {
+			if f.RetrievableAt(now) {
 				active = append(active, f)
 				activeIDs[f.ID] = struct{}{}
 			}
 		}
 		// Remove vectors of inactive FAQs and orphaned points left behind by
 		// deleted FAQs or failed deletes.
-		existing, err := r.vec.ListPoints(ctx)
+		existing, err := r.vec.ListPoints(ctx, wsID)
 		if err != nil {
 			return fmt.Errorf("list qdrant points: %w", err)
 		}
@@ -159,7 +184,7 @@ func (r *Retriever) ReindexAll(ctx context.Context) (int, error) {
 				return fmt.Errorf("unexpected embedding count %d (want %d)", len(vecs), len(active))
 			}
 			for i, f := range active {
-				points = append(points, vector.Point{ID: f.ID, Vector: vecs[i], Payload: faqPayload(f)})
+				points = append(points, vector.Point{ID: f.ID, Vector: vecs[i], Payload: faqPayload(f, wsID)})
 			}
 		}
 		if err := r.vec.Upsert(ctx, points); err != nil {
@@ -207,7 +232,7 @@ func (r *Retriever) Search(ctx context.Context, query, intent string, limit int)
 	if r.embedder != nil && r.vec != nil {
 		vecs, embErr := r.embedder.Embed(ctx, []string{query})
 		if embErr == nil && len(vecs) == 1 {
-			hits, searchErr := r.vec.Search(ctx, vecs[0], maxInt(12, limit*3))
+			hits, searchErr := r.vec.Search(ctx, vecs[0], maxInt(12, limit*3), workspaceOf(ctx))
 			if searchErr == nil {
 				for _, h := range hits {
 					if _, ok := byID[h.FAQID]; ok {
@@ -226,8 +251,9 @@ func (r *Retriever) Search(ctx context.Context, query, intent string, limit int)
 //
 // Lexical BM25 raw scores are saturated with l = raw / (raw + 3) instead of
 // being normalized by the batch maximum, so a single incidental bigram match
-// cannot masquerade as a full match. Dense weight is 0.6, lexical 0.4, plus a
-// small intent prior.
+// cannot masquerade as a full match. Dense weight is 0.6, lexical 0.4. Intent
+// keys and knowledge categories are independent taxonomies, so ranking must
+// not assume they share values.
 func rankFAQs(query string, faqs []FAQ, dense map[string]float64, intent string, limit int) []Hit {
 	lexicalRaw := bm25Scores(query, faqs)
 	denseAvailable := len(dense) > 0
@@ -243,9 +269,6 @@ func rankFAQs(query string, faqs []FAQ, dense map[string]float64, intent string,
 			score = 0.6*d + 0.4*l
 		} else {
 			score = l
-		}
-		if intent != "" && intent != ai.IntentOther && f.Category == intent {
-			score += 0.04
 		}
 		if score > 1 {
 			score = 1

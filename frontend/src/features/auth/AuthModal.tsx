@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Eye, EyeOff, LockKeyhole, Mail, UserRound, X } from 'lucide-react';
+import { Building2, Eye, EyeOff, LockKeyhole, Mail, UserRound, X } from 'lucide-react';
 import { Logo } from '../../shared/ui/Logo';
 import { Modal, Spinner } from '../../shared/ui/Modal';
 import { useAuth } from './AuthContext';
 import { useToast } from '../../shared/providers/ToastContext';
 import { ApiError } from './api';
+import { getStoredWorkspace, isValidWorkspaceSlug, normalizeWorkspaceSlug } from './workspace';
 
 export function AuthModal() {
   const { modalMode, closeAuth, setModalMode, login, register } = useAuth();
@@ -15,6 +16,7 @@ export function AuthModal() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [workspace, setWorkspace] = useState(getStoredWorkspace());
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,6 +26,7 @@ export function AuthModal() {
       setError('');
       setPassword('');
       setShowPw(false);
+      setWorkspace(getStoredWorkspace());
     }
   }, [open, mode]);
 
@@ -38,6 +41,10 @@ export function AuthModal() {
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
       setError('请输入有效的邮箱地址');
+      return;
+    }
+    if (!isValidWorkspaceSlug(workspace)) {
+      setError('工作区标识需为 2–32 位小写字母、数字或连字符，且以字母开头');
       return;
     }
     if (mode === 'register') {
@@ -56,10 +63,10 @@ export function AuthModal() {
     setLoading(true);
     try {
       if (mode === 'login') {
-        await login(email.trim(), password);
+        await login(email.trim(), password, normalizeWorkspaceSlug(workspace));
         toast.success('登录成功，欢迎回来');
       } else {
-        await register(name.trim(), email.trim(), password);
+        await register(name.trim(), email.trim(), password, normalizeWorkspaceSlug(workspace));
         toast.success('账号创建成功，历史会话已为你保留');
       }
     } catch (err) {
@@ -103,6 +110,21 @@ export function AuthModal() {
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div>
+            <label className="label" htmlFor="auth-workspace">工作区</label>
+            <div className="relative">
+              <Building2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-300" strokeWidth={1.9} />
+              <input
+                id="auth-workspace"
+                className="input pl-10"
+                placeholder="default"
+                value={workspace}
+                onChange={(e) => setWorkspace(e.target.value)}
+                maxLength={32}
+                autoComplete="organization"
+              />
+            </div>
+          </div>
           {mode === 'register' && (
             <div>
               <label className="label" htmlFor="auth-name">昵称</label>

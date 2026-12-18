@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"aster-support/internal/platform/realtime"
+	"aster-ai-helpdesk/internal/platform/realtime"
 )
 
 func TestDeltaEmitterCoalescesAndFlushes(t *testing.T) {
@@ -17,7 +17,7 @@ func TestDeltaEmitterCoalescesAndFlushes(t *testing.T) {
 	if got := em.TimeToFirst(); got != -1 {
 		t.Fatalf("TimeToFirst before any delta = %v, want -1", got)
 	}
-	parts := []string{"退款", "审核通过后", "按原支付渠道退回，", "微信 / 支付宝 1–3 个工作日。"}
+	parts := []string{"您好，", "已收到您的问题，", "请按照页面提示提交相关信息，", "我们会在 3 个工作日内处理。"}
 	for _, p := range parts {
 		em.Add(p)
 	}

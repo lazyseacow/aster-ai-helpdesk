@@ -2,11 +2,16 @@ import { Suspense, useCallback, useEffect, useState, type ComponentType } from '
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
+  FileText,
+  FlaskConical,
   Headset,
   LayoutDashboard,
   LogOut,
   Menu,
   MessagesSquare,
+  Plug,
+  Settings2,
+  ShieldCheck,
   Star,
   X,
   type LucideProps,
@@ -25,6 +30,7 @@ interface NavItem {
   icon: ComponentType<LucideProps>;
   end?: boolean;
   badge?: 'handoffs';
+  permission?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -33,6 +39,11 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/admin/handoffs', label: '人工工单', icon: Headset, badge: 'handoffs' },
   { to: '/admin/satisfaction', label: '满意度分析', icon: Star },
   { to: '/admin/faqs', label: 'FAQ 知识库', icon: BookOpen },
+  { to: '/admin/documents', label: '来源文档', icon: FileText },
+  { to: '/admin/knowledge', label: '知识运营', icon: FlaskConical, permission: 'faq:read' },
+  { to: '/admin/team', label: '团队与审计', icon: ShieldCheck, permission: 'audit:read' },
+  { to: '/admin/integrations', label: '集成与 API', icon: Plug, permission: 'integration:manage' },
+  { to: '/admin/settings', label: '服务配置', icon: Settings2, permission: 'settings:manage' },
 ];
 
 function AdminShell() {
@@ -107,7 +118,7 @@ function AdminShell() {
 
       <nav className="mt-5 flex-1 space-y-0.5 px-2.5">
         <p className="px-2.5 pb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400">工作台</p>
-        {NAV_ITEMS.map((item) => (
+        {NAV_ITEMS.filter((item) => !item.permission || user?.permissions?.includes(item.permission)).map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

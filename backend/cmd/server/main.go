@@ -11,18 +11,23 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"aster-support/internal/analytics"
-	"aster-support/internal/app"
-	"aster-support/internal/conversation"
-	"aster-support/internal/demo"
-	"aster-support/internal/identity"
-	"aster-support/internal/knowledge"
-	"aster-support/internal/platform/ai"
-	"aster-support/internal/platform/cache"
-	"aster-support/internal/platform/config"
-	"aster-support/internal/platform/database"
-	"aster-support/internal/platform/realtime"
-	"aster-support/internal/platform/vector"
+	"aster-ai-helpdesk/internal/analytics"
+	"aster-ai-helpdesk/internal/apikey"
+	"aster-ai-helpdesk/internal/app"
+	"aster-ai-helpdesk/internal/audit"
+	"aster-ai-helpdesk/internal/conversation"
+	"aster-ai-helpdesk/internal/demo"
+	"aster-ai-helpdesk/internal/identity"
+	"aster-ai-helpdesk/internal/knowledge"
+	"aster-ai-helpdesk/internal/platform/ai"
+	"aster-ai-helpdesk/internal/platform/cache"
+	"aster-ai-helpdesk/internal/platform/config"
+	"aster-ai-helpdesk/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/realtime"
+	"aster-ai-helpdesk/internal/platform/vector"
+	"aster-ai-helpdesk/internal/profile"
+	"aster-ai-helpdesk/internal/webhook"
+	"aster-ai-helpdesk/internal/widget"
 )
 
 func main() {
@@ -44,6 +49,10 @@ func main() {
 
 	if err := db.Migrate(ctx); err != nil {
 		log.Fatalf("migrate database: %v", err)
+	}
+	profileSvc := profile.NewService(profile.NewRepository(db))
+	if err := profileSvc.EnsureDefaults(ctx); err != nil {
+		log.Fatalf("ensure service profile: %v", err)
 	}
 
 	idRepo := identity.NewRepository(db)
@@ -122,13 +131,29 @@ func main() {
 	}
 	defer hub.Close()
 
-	faqSvc := knowledge.NewService(faqRepo, ret, qdrant)
+	faqSvc := knowledge.NewService(faqRepo, ret, qdrant, cfg.KnowledgeFetchAllowPrivate)
 	faqHandler := knowledge.NewHandler(faqSvc)
+	webhookSvc := webhook.NewService(webhook.NewRepository(db), cfg.WebhookAllowPrivateTarget, cfg.WebhookPollInterval)
 	convRepo := conversation.NewRepository(db)
 	convSvc := conversation.New(cfg, convRepo, rdb, ret, llm, embedder, hub)
-	convHandler := conversation.NewHandler(convSvc, hub, idRepo)
+	convSvc.SetProfileProvider(profileSvc)
+	convHandler := conversation.NewHandler(convSvc, hub, idRepo, webhookSvc)
+	convHandler.ConfigureChannelReplies(cfg.ChannelReplyAllowPrivate)
+	convHandler.StartExportWorker(workerCtx, cfg.ExportPollInterval)
+	convHandler.StartSLAWorker(workerCtx, cfg.SLAPollInterval)
+	convHandler.StartChannelOutboxWorker(workerCtx, cfg.ChannelOutboxPollInterval)
+	faqHandler.SetEventPublisher(webhookSvc)
 	idHandler := identity.NewHandler(cfg, idRepo, rdb)
 	analyticsHandler := analytics.NewHandler(analytics.NewRepository(db, convRepo), cfg.Location)
+	auditRepo := audit.NewRepository(db)
+	auditRecorder := audit.NewRecorder(auditRepo)
+	auditHandler := audit.NewHandler(auditRepo)
+	idHandler.SetAudit(auditRecorder)
+	apiKeyHandler := apikey.NewHandler(apikey.NewService(apikey.NewRepository(db)))
+	webhookSvc.Start(workerCtx)
+	webhookHandler := webhook.NewHandler(webhookSvc)
+	widgetHandler := widget.NewHandler(widget.NewService(widget.NewRepository(db), idHandler, rdb))
+	profileHandler := profile.NewHandler(profileSvc)
 
 	if cfg.SeedDemo {
 		n, err := demo.SeedDemoData(ctx, db, admin.ID, cfg.Location)
@@ -139,7 +164,8 @@ func main() {
 		}
 	}
 
-	srv := app.New(cfg, db, rdb, hub, idHandler, convHandler, faqSvc, faqHandler, analyticsHandler)
+	srv := app.New(cfg, db, rdb, hub, idHandler, convHandler, faqSvc, faqHandler, analyticsHandler,
+		auditHandler, apiKeyHandler, widgetHandler, webhookHandler, profileHandler)
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Handler(),

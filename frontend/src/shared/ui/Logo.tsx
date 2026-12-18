@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 
 export function Logo({ compact = false, to = '/' }: { dark?: boolean; compact?: boolean; to?: string }) {
   return (
-    <Link to={to} className="inline-flex shrink-0 items-center gap-2" aria-label="Aster 智能客服">
+    <Link to={to} className="inline-flex shrink-0 items-center gap-2" aria-label="Aster AI Helpdesk">
       <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-[7px] bg-ink text-[13px] font-extrabold leading-none text-canvas">
         A
       </span>

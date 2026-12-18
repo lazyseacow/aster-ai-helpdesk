@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你愿意改进 Aster 智能客服 Agent。提交 Issue 或 Pull Request 前，请先阅读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 和 [AGENTS.md](AGENTS.md)。
+感谢你愿意改进 Aster AI Helpdesk。提交 Issue 或 Pull Request 前，请先阅读 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 和 [AGENTS.md](AGENTS.md)。
 
 ## 开发环境
 
@@ -31,15 +31,38 @@ cd backend && go run ./cmd/server
 go -C backend build ./...
 go -C backend vet ./...
 go -C backend test ./...
+node scripts/check-go-coverage.mjs 20
 npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
 如果改动了 API 行为，且本地已有可用的完整服务，可以运行 `node --env-file=.env scripts/e2e-api.mjs` 做端到端验证；脚本需要 `ADMIN_EMAIL` / `ADMIN_PASSWORD`，并会写入测试数据，不要对生产库运行。
+涉及知识运营、管理员 RBAC/审计、API Key、Webhook 或网站嵌入组件时，还应在本地 18088 API 上运行 `node --env-file=.env scripts/e2e-extended.mjs`；CI 会在真实 PostgreSQL/Redis/Qdrant 上同时运行这两个脚本。
+涉及数据库迁移、备份或删除逻辑时，还应在一次性 Compose 环境运行 `node scripts/verify-backup-restore.mjs`，确认 `pg_dump`/`pg_restore` 后各应用表行数一致。
+涉及多工作区、入站渠道、SLA 通知或保留期时，还应在一次性环境运行：
+
+```bash
+node --env-file=.env scripts/e2e-tenant-isolation.mjs http://127.0.0.1:18088
+node --env-file=.env scripts/e2e-retention.mjs http://127.0.0.1:18088
+node --env-file=.env scripts/e2e-channel-inbound.mjs http://127.0.0.1:18088
+node --env-file=.env scripts/e2e-sla-notify.mjs http://127.0.0.1:18088
+```
+
+这些脚本会写入工作区/渠道/会话/工单等测试数据，不要对生产库运行。`e2e-sla-notify.mjs` 需要主机可执行 `docker compose`（用于回拨测试工单 SLA 截止时间）。
+
+改动检索、意图、提示词、引用校验或转人工策略时，还必须运行固定 RAG 回归集，并在 PR 中写出改动前后指标与阈值：
+
+```bash
+node --env-file=.env scripts/eval-rag.mjs http://127.0.0.1:18088 \
+  --dataset evals/golden/general-support.json --seed-fixtures \
+  --min-action-accuracy 0.9 --min-answer-correctness 0.9 --min-citation-validity 1
+```
+
+评测集只能用于一次性测试库（会创建临时 FAQ 和会话）；新增真实业务问题前先脱敏。不得用模型自评置信度代替命中、拒答/转人工、答案要点与引用支撑指标，也不得把演示引擎或本地样本的分数写成真实生产流量上的效果。
 
 ## 代码与架构约定
 
-- 后端按 `identity / knowledge / conversation / analytics` 业务模块组织，基础设施在 `internal/platform`；装配只在 `cmd/server/main.go` 与 `internal/app`。
+- 后端按 `identity / profile / knowledge / conversation / analytics / audit / apikey / widget / webhook` 业务模块组织，基础设施在 `internal/platform`；装配只在 `cmd/server/main.go` 与 `internal/app`。
 - 业务模块之间只通过公开类型或消费方定义的窄接口交互，禁止循环依赖；不要把业务规则放进 `platform` 或 `shared`。
 - 前端按 `features/auth / conversation / admin` 组织，跨 feature 只从对方的 `index.ts` 导入；通用且无业务语义的代码才放 `shared/`。
 - 不修改已有数据库迁移文件；新增 schema 使用 `internal/platform/database/migrations/` 中下一个编号的新文件。
@@ -59,3 +82,10 @@ npm --prefix frontend run build
 ## 报告问题
 
 提交 Issue 时请尽量提供复现步骤、期望结果、实际结果、运行环境与相关日志（请先脱敏）。安全漏洞请不要在公开 Issue 中披露细节，报告方式见 [SECURITY.md](SECURITY.md)。
+
+## 发布流程
+
+- 版本号维护在 `VERSION` 与 `frontend/package.json`；构建镜像可通过 `APP_VERSION` / `APP_COMMIT` / `APP_BUILD_DATE` 注入 `/api/version`。
+- 发布前：全部 CI + E2E 通过、Go 覆盖率不低于 20%、备份恢复演练通过、更新 `CHANGELOG.md`，并新增 `docs/RELEASE_NOTES_vX.Y.Z.md`（与 tag 同名）。
+- 具备 remote 后按 `docs/RELEASE_NOTES_v1.1.0.md` 末尾步骤提交、打 `vX.Y.Z` tag 并推送；`.github/workflows/release.yml` 会校验 `VERSION` 与 release notes 并创建 GitHub Release。将 run URL、commit SHA、镜像 digest 与日期保存到 `docs/evidence/`。
+- 没有实际推送/运行的 CI 不得写成已通过；本仓库当前无 remote 时应明确标注远端 CI 待补。

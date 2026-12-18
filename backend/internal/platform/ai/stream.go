@@ -10,11 +10,13 @@ import (
 // streamParseResult is the incrementally parsed view of a partially received
 // JSON answer envelope.
 type streamParseResult struct {
-	Answer        string
-	AnswerStarted bool
-	Grounded      *bool
-	NeedHuman     *bool
-	Confidence    *float64
+	Answer            string
+	AnswerStarted     bool
+	Grounded          *bool
+	NeedHuman         *bool
+	Confidence        *float64
+	CitedFAQIDs       []string
+	CitationsComplete bool
 }
 
 type jsonStreamParser struct {
@@ -109,11 +111,51 @@ func parseAnswerStream(raw string) streamParseResult {
 				return res
 			}
 			res.Confidence = &v
+		case "cited_faq_ids":
+			ids, complete := p.parseStringArrayPrefix()
+			res.CitedFAQIDs = ids
+			res.CitationsComplete = complete
+			if !complete {
+				return res
+			}
 		default:
 			if !p.skipValue() {
 				return res
 			}
 		}
+	}
+}
+
+// parseStringArrayPrefix decodes a JSON array of strings that may still be
+// growing. Only complete elements are returned. A missing closing bracket
+// leaves complete=false so callers never act on a partial citation list.
+func (p *jsonStreamParser) parseStringArrayPrefix() ([]string, bool) {
+	if p.eof() || p.peek() != '[' {
+		return nil, false
+	}
+	p.pos++
+	out := []string{}
+	for {
+		p.skipWS()
+		if p.eof() {
+			return out, false
+		}
+		if p.peek() == ']' {
+			p.pos++
+			return out, true
+		}
+		if p.peek() == ',' {
+			p.pos++
+			continue
+		}
+		if p.peek() != '"' {
+			return out, false
+		}
+		value, started, complete := p.parseStringPrefix()
+		if !started || !complete {
+			return out, false
+		}
+		out = append(out, value)
 	}
 }
 

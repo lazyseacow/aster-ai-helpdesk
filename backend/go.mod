@@ -1,4 +1,4 @@
-module aster-support
+module aster-ai-helpdesk
 
 go 1.25.0
 

@@ -10,8 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"aster-support/internal/platform/apperr"
-	"aster-support/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/apperr"
+	"aster-ai-helpdesk/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/observability"
 )
 
 var ErrConflict = apperr.ErrConflict
@@ -23,20 +24,23 @@ type Repository struct {
 func NewRepository(db *database.DB) *Repository { return &Repository{db: db} }
 
 const convCols = `c.id::text, c.user_id::text, c.title, c.intent, c.intent_confidence, c.status,
-	c.handoff_reason, c.handoff_at, c.resolved_at, c.created_at, c.updated_at`
+	c.handoff_reason, c.handoff_at, c.resolved_at, c.legal_hold, c.legal_hold_reason, c.legal_hold_at,
+	c.created_at, c.updated_at`
 
 func scanConversation(row interface{ Scan(...any) error }) (Conversation, error) {
 	var c Conversation
 	err := row.Scan(&c.ID, &c.UserID, &c.Title, &c.Intent, &c.IntentConfidence, &c.Status,
-		&c.HandoffReason, &c.HandoffAt, &c.ResolvedAt, &c.CreatedAt, &c.UpdatedAt)
+		&c.HandoffReason, &c.HandoffAt, &c.ResolvedAt, &c.LegalHold, &c.LegalHoldReason, &c.LegalHoldAt,
+		&c.CreatedAt, &c.UpdatedAt)
 	return c, err
 }
 
 func (s *Repository) CreateConversation(ctx context.Context, userID string) (Conversation, error) {
-	row := s.db.Pool().QueryRow(ctx, `
+	row := s.db.Pool(ctx).QueryRow(ctx, `
 		INSERT INTO conversations (user_id) VALUES ($1::uuid)
 		RETURNING id::text, user_id::text, title, intent, intent_confidence, status,
-		          handoff_reason, handoff_at, resolved_at, created_at, updated_at`, userID)
+		          handoff_reason, handoff_at, resolved_at, legal_hold, legal_hold_reason, legal_hold_at,
+		          created_at, updated_at`, userID)
 	c, err := scanConversation(row)
 	if err != nil {
 		return Conversation{}, fmt.Errorf("create conversation: %w", err)
@@ -45,7 +49,7 @@ func (s *Repository) CreateConversation(ctx context.Context, userID string) (Con
 }
 
 func (s *Repository) GetConversation(ctx context.Context, id string) (Conversation, error) {
-	row := s.db.Pool().QueryRow(ctx, `SELECT `+convCols+` FROM conversations c WHERE c.id = $1::uuid`, id)
+	row := s.db.Pool(ctx).QueryRow(ctx, `SELECT `+convCols+` FROM conversations c WHERE c.id = $1::uuid`, id)
 	c, err := scanConversation(row)
 	if err != nil {
 		if database.IsNoRows(err) {
@@ -116,22 +120,30 @@ func (s *Repository) GetConversationDetail(ctx context.Context, id string) (Conv
 
 func scanMessage(row interface{ Scan(...any) error }) (Message, error) {
 	var m Message
-	var raw []byte
+	var raw, stageRaw []byte
 	if err := row.Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence,
-		&raw, &m.Handoff, &m.LatencyMs, &m.CreatedAt); err != nil {
+		&raw, &m.Handoff, &m.LatencyMs, &m.PromptTokens, &m.CompletionTokens, &m.TotalTokens,
+		&m.EstimatedCostUSD, &m.Model, &stageRaw, &m.CreatedAt); err != nil {
 		return Message{}, err
 	}
 	m.Retrieval = []RetrievalRef{}
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &m.Retrieval)
 	}
+	if len(stageRaw) > 1 {
+		var timings StageTimings
+		if json.Unmarshal(stageRaw, &timings) == nil && timings != (StageTimings{}) {
+			m.StageTimings = &timings
+		}
+	}
 	return m, nil
 }
 
 func (s *Repository) ListMessages(ctx context.Context, conversationID string) ([]Message, error) {
-	rows, err := s.db.Pool().Query(ctx, `
+	rows, err := s.db.Pool(ctx).Query(ctx, `
 		SELECT id::text, conversation_id::text, role, content, intent, intent_confidence,
-		       retrieval, handoff, latency_ms, created_at
+		       retrieval, handoff, latency_ms, prompt_tokens, completion_tokens, total_tokens,
+		       estimated_cost_usd, model, stage_timings, created_at
 		FROM messages WHERE conversation_id = $1::uuid ORDER BY seq ASC`, conversationID)
 	if err != nil {
 		return nil, err
@@ -156,9 +168,10 @@ func (s *Repository) ListRecentAIContext(ctx context.Context, conversationID str
 	if max <= 0 {
 		return []Message{}, nil
 	}
-	rows, err := s.db.Pool().Query(ctx, `
+	rows, err := s.db.Pool(ctx).Query(ctx, `
 		SELECT id::text, conversation_id::text, role, content, intent, intent_confidence,
-		       retrieval, handoff, latency_ms, created_at
+		       retrieval, handoff, latency_ms, prompt_tokens, completion_tokens, total_tokens,
+		       estimated_cost_usd, model, stage_timings, created_at
 		FROM messages
 		WHERE conversation_id = $1::uuid
 		  AND role IN ('user', 'assistant', 'agent')
@@ -190,7 +203,7 @@ func (s *Repository) ListRecentAIContext(ctx context.Context, conversationID str
 // agent reply without loading the full message history.
 func (s *Repository) HasServiceReply(ctx context.Context, conversationID string) (bool, error) {
 	var ok bool
-	err := s.db.Pool().QueryRow(ctx, `
+	err := s.db.Pool(ctx).QueryRow(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM messages
 			WHERE conversation_id = $1::uuid AND role IN ('assistant', 'agent')
@@ -207,6 +220,7 @@ type NewMessage struct {
 	Retrieval        []RetrievalRef
 	Handoff          bool
 	LatencyMs        int
+	Telemetry        MessageTelemetry
 }
 
 func insertMessageTx(ctx context.Context, tx pgx.Tx, in NewMessage) (Message, error) {
@@ -218,18 +232,32 @@ func insertMessageTx(ctx context.Context, tx pgx.Tx, in NewMessage) (Message, er
 	if err != nil {
 		return Message{}, err
 	}
+	telemetry := in.Telemetry
+	if telemetry.TotalTokens == 0 {
+		telemetry.TotalTokens = telemetry.PromptTokens + telemetry.CompletionTokens
+	}
+	stageRaw, err := json.Marshal(telemetry.StageTimings)
+	if err != nil || telemetry.StageTimings == nil {
+		stageRaw = []byte("{}")
+	}
 	var m Message
 	var scanRaw []byte
 	err = tx.QueryRow(ctx, `
-		INSERT INTO messages (conversation_id, role, content, intent, intent_confidence, retrieval, handoff, latency_ms)
-		VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8)
-		RETURNING id::text, conversation_id::text, role, content, intent, intent_confidence, retrieval, handoff, latency_ms, created_at`,
-		in.ConversationID, in.Role, in.Content, in.Intent, in.IntentConfidence, raw, in.Handoff, in.LatencyMs).
-		Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence, &scanRaw, &m.Handoff, &m.LatencyMs, &m.CreatedAt)
+		INSERT INTO messages (conversation_id, role, content, intent, intent_confidence, retrieval, handoff, latency_ms,
+			prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, model, stage_timings)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)
+		RETURNING id::text, conversation_id::text, role, content, intent, intent_confidence, retrieval, handoff, latency_ms,
+			prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, model, stage_timings, created_at`,
+		in.ConversationID, in.Role, in.Content, in.Intent, in.IntentConfidence, raw, in.Handoff, in.LatencyMs,
+		telemetry.PromptTokens, telemetry.CompletionTokens, telemetry.TotalTokens, telemetry.EstimatedCostUSD,
+		telemetry.Model, string(stageRaw)).
+		Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence, &scanRaw, &m.Handoff, &m.LatencyMs,
+			&m.PromptTokens, &m.CompletionTokens, &m.TotalTokens, &m.EstimatedCostUSD, &m.Model, &stageRaw, &m.CreatedAt)
 	if err != nil {
 		return Message{}, err
 	}
 	m.Retrieval = retrieval
+	m.MessageTelemetry = telemetry
 	return m, nil
 }
 
@@ -244,23 +272,38 @@ func (s *Repository) InsertMessage(ctx context.Context, in NewMessage) (Message,
 	if err != nil {
 		return Message{}, err
 	}
+	telemetry := in.Telemetry
+	if telemetry.TotalTokens == 0 {
+		telemetry.TotalTokens = telemetry.PromptTokens + telemetry.CompletionTokens
+	}
+	stageRaw, err := json.Marshal(telemetry.StageTimings)
+	if err != nil || telemetry.StageTimings == nil {
+		stageRaw = []byte("{}")
+	}
 	var m Message
 	var scanRaw []byte
-	err = s.db.Pool().QueryRow(ctx, `
+	err = s.db.Pool(ctx).QueryRow(ctx, `
 		WITH ins AS (
-			INSERT INTO messages (conversation_id, role, content, intent, intent_confidence, retrieval, handoff, latency_ms)
-			VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8)
-			RETURNING id::text, conversation_id::text, role, content, intent, intent_confidence, retrieval, handoff, latency_ms, created_at
+			INSERT INTO messages (conversation_id, role, content, intent, intent_confidence, retrieval, handoff, latency_ms,
+				prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, model, stage_timings)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13, $14::jsonb)
+			RETURNING id::text, conversation_id::text, role, content, intent, intent_confidence, retrieval, handoff, latency_ms,
+				prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, model, stage_timings, created_at
 		), touch AS (
 			UPDATE conversations SET updated_at = now() WHERE id = $1::uuid
 		)
-		SELECT id, conversation_id, role, content, intent, intent_confidence, retrieval, handoff, latency_ms, created_at FROM ins`,
-		in.ConversationID, in.Role, in.Content, in.Intent, in.IntentConfidence, raw, in.Handoff, in.LatencyMs).
-		Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence, &scanRaw, &m.Handoff, &m.LatencyMs, &m.CreatedAt)
+		SELECT id, conversation_id, role, content, intent, intent_confidence, retrieval, handoff, latency_ms,
+			prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd, model, stage_timings, created_at FROM ins`,
+		in.ConversationID, in.Role, in.Content, in.Intent, in.IntentConfidence, raw, in.Handoff, in.LatencyMs,
+		telemetry.PromptTokens, telemetry.CompletionTokens, telemetry.TotalTokens, telemetry.EstimatedCostUSD,
+		telemetry.Model, string(stageRaw)).
+		Scan(&m.ID, &m.ConversationID, &m.Role, &m.Content, &m.Intent, &m.IntentConfidence, &scanRaw, &m.Handoff, &m.LatencyMs,
+			&m.PromptTokens, &m.CompletionTokens, &m.TotalTokens, &m.EstimatedCostUSD, &m.Model, &stageRaw, &m.CreatedAt)
 	if err != nil {
 		return Message{}, err
 	}
 	m.Retrieval = retrieval
+	m.MessageTelemetry = telemetry
 	return m, nil
 }
 
@@ -268,7 +311,7 @@ func (s *Repository) InsertMessage(ctx context.Context, in NewMessage) (Message,
 // updates the conversation intent and derives the conversation title from the
 // first user message — all in one round trip after classification completes.
 func (s *Repository) ApplyMessageAnalysis(ctx context.Context, messageID, convID, intent string, confidence float64, title string) error {
-	_, err := s.db.Pool().Exec(ctx, `
+	_, err := s.db.Pool(ctx).Exec(ctx, `
 		WITH m AS (
 			UPDATE messages SET intent = $3, intent_confidence = $4 WHERE id = $1::uuid
 		)
@@ -281,18 +324,43 @@ func (s *Repository) ApplyMessageAnalysis(ctx context.Context, messageID, convID
 }
 
 func (s *Repository) TouchConversation(ctx context.Context, id string) error {
-	_, err := s.db.Pool().Exec(ctx, `UPDATE conversations SET updated_at = now() WHERE id = $1::uuid`, id)
+	_, err := s.db.Pool(ctx).Exec(ctx, `UPDATE conversations SET updated_at = now() WHERE id = $1::uuid`, id)
 	return err
 }
 
 // ReopenIfResolved switches a finished conversation back to active so the AI can
 // answer a new follow-up message.
 func (s *Repository) ReopenIfResolved(ctx context.Context, id string) error {
-	_, err := s.db.Pool().Exec(ctx, `
+	_, err := s.db.Pool(ctx).Exec(ctx, `
 		UPDATE conversations
 		SET status = 'active', resolved_at = NULL, handoff_at = NULL, handoff_reason = NULL, updated_at = now()
 		WHERE id = $1::uuid AND status = 'resolved'`, id)
 	return err
+}
+
+// DeleteConversation removes a conversation and, through the existing
+// ON DELETE CASCADE constraints, its messages, tickets and ratings.
+func (s *Repository) DeleteConversation(ctx context.Context, id string) error {
+	tag, err := s.db.Pool(ctx).Exec(ctx, `DELETE FROM conversations WHERE id = $1::uuid`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Repository) SetLegalHold(ctx context.Context, id string, held bool, reason string) (Conversation, error) {
+	_, err := s.db.Pool(ctx).Exec(ctx, `
+		UPDATE conversations
+		SET legal_hold = $2, legal_hold_reason = CASE WHEN $2 THEN $3 ELSE '' END,
+		    legal_hold_at = CASE WHEN $2 THEN now() ELSE NULL END, updated_at = now()
+		WHERE id = $1::uuid`, id, held, reason)
+	if err != nil {
+		return Conversation{}, err
+	}
+	return s.GetConversation(ctx, id)
 }
 
 // InsertAssistantReply stores a grounded AI answer and keeps the conversation active.
@@ -302,8 +370,8 @@ func (s *Repository) InsertAssistantReply(ctx context.Context, in NewMessage) (M
 
 // MarkHandoff atomically flags the conversation as waiting for a human, creates
 // or reopens the handoff ticket and appends the assistant's handoff notice.
-func (s *Repository) MarkHandoff(ctx context.Context, convID, userID, reason, content string, retrieval []RetrievalRef) (Message, HandoffTicket, error) {
-	tx, err := s.db.Pool().Begin(ctx)
+func (s *Repository) MarkHandoff(ctx context.Context, convID, userID, reason, content string, retrieval []RetrievalRef, telemetry ...MessageTelemetry) (Message, HandoffTicket, error) {
+	tx, err := s.db.Pool(ctx).Begin(ctx)
 	if err != nil {
 		return Message{}, HandoffTicket{}, err
 	}
@@ -318,24 +386,40 @@ func (s *Repository) MarkHandoff(ctx context.Context, convID, userID, reason, co
 
 	var t HandoffTicket
 	err = tx.QueryRow(ctx, `
-		INSERT INTO handoff_tickets (conversation_id, user_id, reason, status, assigned_to, first_response_at, resolved_at, created_at, updated_at)
-		VALUES ($1::uuid, $2::uuid, $3, 'waiting', NULL, NULL, NULL, now(), now())
+		INSERT INTO handoff_tickets (conversation_id, user_id, reason, status, assigned_to, first_response_at, resolved_at, created_at, updated_at,
+			team_id, priority, sla_policy_id, first_response_due_at, resolution_due_at)
+		SELECT $1::uuid, $2::uuid, $3, 'waiting', NULL, NULL, NULL, now(), now(),
+			NULL, 'normal',
+			(SELECT id FROM sla_policies WHERE is_default = TRUE LIMIT 1),
+			COALESCE(now() + (SELECT first_response_minutes * interval '1 minute' FROM sla_policies WHERE is_default = TRUE LIMIT 1), now() + interval '60 minutes'),
+			COALESCE(now() + (SELECT resolution_minutes * interval '1 minute' FROM sla_policies WHERE is_default = TRUE LIMIT 1), now() + interval '240 minutes')
 		ON CONFLICT (conversation_id) DO UPDATE SET
 			reason = EXCLUDED.reason, status = 'waiting', assigned_to = NULL,
-			first_response_at = NULL, resolved_at = NULL, updated_at = now()
-		RETURNING id::text, conversation_id::text, user_id::text, reason, status, assigned_to::text, created_at, first_response_at, resolved_at, updated_at`,
+			first_response_at = NULL, resolved_at = NULL, updated_at = now(),
+			team_id = NULL, priority = 'normal', sla_policy_id = EXCLUDED.sla_policy_id,
+			first_response_due_at = EXCLUDED.first_response_due_at, resolution_due_at = EXCLUDED.resolution_due_at,
+			first_response_breach_notified_at = NULL, resolution_breach_notified_at = NULL
+		RETURNING id::text, conversation_id::text, user_id::text, reason, status, assigned_to::text, created_at, first_response_at, resolved_at, updated_at,
+			team_id::text, priority, sla_policy_id::text, first_response_due_at, resolution_due_at`,
 		convID, userID, reason).
-		Scan(&t.ID, &t.ConversationID, &t.UserID, &t.Reason, &t.Status, &t.AssignedTo, &t.CreatedAt, &t.FirstResponseAt, &t.ResolvedAt, &t.UpdatedAt)
+		Scan(&t.ID, &t.ConversationID, &t.UserID, &t.Reason, &t.Status, &t.AssignedTo, &t.CreatedAt, &t.FirstResponseAt, &t.ResolvedAt, &t.UpdatedAt,
+			&t.TeamID, &t.Priority, &t.SLAPolicyID, &t.FirstResponseDueAt, &t.ResolutionDueAt)
+	applyTicketSLA(&t, time.Now())
 	if err != nil {
 		return Message{}, HandoffTicket{}, err
 	}
 
+	var tm MessageTelemetry
+	if len(telemetry) > 0 {
+		tm = telemetry[0]
+	}
 	msg, err := insertMessageTx(ctx, tx, NewMessage{
 		ConversationID: convID,
 		Role:           "assistant",
 		Content:        content,
 		Retrieval:      retrieval,
 		Handoff:        true,
+		Telemetry:      tm,
 	})
 	if err != nil {
 		return Message{}, HandoffTicket{}, err
@@ -343,12 +427,13 @@ func (s *Repository) MarkHandoff(ctx context.Context, convID, userID, reason, co
 	if err := tx.Commit(ctx); err != nil {
 		return Message{}, HandoffTicket{}, err
 	}
+	observability.Handoff(reason)
 	return msg, t, nil
 }
 
 // ResolveConversationByUser ends an active conversation from the customer side.
 func (s *Repository) ResolveConversationByUser(ctx context.Context, convID, notice string) error {
-	tx, err := s.db.Pool().Begin(ctx)
+	tx, err := s.db.Pool(ctx).Begin(ctx)
 	if err != nil {
 		return err
 	}
@@ -375,7 +460,7 @@ func (s *Repository) ResolveConversationByUser(ctx context.Context, convID, noti
 
 func (s *Repository) GetRating(ctx context.Context, convID string) (*Rating, error) {
 	var r Rating
-	err := s.db.Pool().QueryRow(ctx, `
+	err := s.db.Pool(ctx).QueryRow(ctx, `
 		SELECT id::text, conversation_id::text, user_id::text, score, comment, created_at, updated_at
 		FROM ratings WHERE conversation_id = $1::uuid`, convID).
 		Scan(&r.ID, &r.ConversationID, &r.UserID, &r.Score, &r.Comment, &r.CreatedAt, &r.UpdatedAt)
@@ -390,7 +475,7 @@ func (s *Repository) GetRating(ctx context.Context, convID string) (*Rating, err
 
 func (s *Repository) UpsertRating(ctx context.Context, convID, userID string, score int, comment string) (Rating, error) {
 	var r Rating
-	err := s.db.Pool().QueryRow(ctx, `
+	err := s.db.Pool(ctx).QueryRow(ctx, `
 		INSERT INTO ratings (conversation_id, user_id, score, comment)
 		VALUES ($1::uuid, $2::uuid, $3, $4)
 		ON CONFLICT (conversation_id) DO UPDATE SET
@@ -432,12 +517,12 @@ const summaryFrom = `
 
 func (s *Repository) ListUserConversations(ctx context.Context, userID string, limit, offset int) ([]ConversationSummary, int, error) {
 	var total int
-	if err := s.db.Pool().QueryRow(ctx, `
+	if err := s.db.Pool(ctx).QueryRow(ctx, `
 		SELECT COUNT(*) FROM conversations c
 		WHERE c.user_id = $1::uuid AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)`, userID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT `+summaryCols+summaryFrom+`
+	rows, err := s.db.Pool(ctx).Query(ctx, `SELECT `+summaryCols+summaryFrom+`
 		WHERE c.user_id = $1::uuid AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
 		ORDER BY c.updated_at DESC LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
@@ -458,7 +543,7 @@ func (s *Repository) ListUserConversations(ctx context.Context, userID string, l
 // ListUserConversationIDs returns every conversation id owned by a user (used to invalidate caches).
 func (s *Repository) UserOwnsConversation(ctx context.Context, convID, userID string) (bool, error) {
 	var ok bool
-	err := s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1::uuid AND user_id = $2::uuid)`, convID, userID).Scan(&ok)
+	err := s.db.Pool(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM conversations WHERE id = $1::uuid AND user_id = $2::uuid)`, convID, userID).Scan(&ok)
 	return ok, err
 }
 

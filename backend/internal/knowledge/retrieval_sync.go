@@ -7,12 +7,12 @@ import (
 	"log"
 	"time"
 
-	"aster-support/internal/platform/apperr"
-	"aster-support/internal/platform/vector"
+	"aster-ai-helpdesk/internal/platform/apperr"
+	"aster-ai-helpdesk/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/vector"
 )
 
 const (
-	faqIndexLockKey  = "aster:lock:faq-index"
 	faqIndexLockTTL  = 60 * time.Second
 	faqIndexLockWait = 5 * time.Second
 )
@@ -53,7 +53,7 @@ func (r *Retriever) withIndexLock(ctx context.Context, wait time.Duration, fn fu
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		lock, ok, err := r.cache.AcquireLock(ctx, faqIndexLockKey, faqIndexLockTTL)
+		lock, ok, err := r.cache.AcquireLock(ctx, "aster:lock:faq-index:"+workspaceOf(ctx), faqIndexLockTTL)
 		if err != nil {
 			// Redis unavailable: keep in-process serialization only.
 			log.Printf("[faq-sync] redis index lock unavailable, using in-process lock: %v", err)
@@ -175,7 +175,7 @@ func (r *Retriever) applyOutboxItem(ctx context.Context, item FAQOutboxItem) err
 			}
 		case err != nil:
 			return fmt.Errorf("load faq: %w", err)
-		case !f.IsActive:
+		case !f.RetrievableAt(time.Now()):
 			if err := r.vec.Delete(ctx, []string{f.ID}); err != nil {
 				return fmt.Errorf("delete vector: %w", err)
 			}
@@ -184,7 +184,7 @@ func (r *Retriever) applyOutboxItem(ctx context.Context, item FAQOutboxItem) err
 			if err != nil {
 				return fmt.Errorf("embed faq: %w", err)
 			}
-			if err := r.vec.Upsert(ctx, []vector.Point{{ID: f.ID, Vector: vec, Payload: faqPayload(f)}}); err != nil {
+			if err := r.vec.Upsert(ctx, []vector.Point{{ID: f.ID, Vector: vec, Payload: faqPayload(f, workspaceOf(ctx))}}); err != nil {
 				return fmt.Errorf("upsert vector: %w", err)
 			}
 		}
@@ -261,7 +261,7 @@ func (r *Retriever) Reconcile(ctx context.Context) (ReconcileReport, error) {
 		if err != nil {
 			return err
 		}
-		points, err := r.vec.ListPoints(ctx)
+		points, err := r.vec.ListPoints(ctx, workspaceOf(ctx))
 		if err != nil {
 			return fmt.Errorf("list qdrant points: %w", err)
 		}
@@ -301,17 +301,26 @@ func (r *Retriever) StartFAQWorker(ctx context.Context, syncEvery, reconcileEver
 			reconcileCh = reconcileTicker.C
 		}
 		runSync := func() {
-			cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			defer cancel()
-			n, err := r.ProcessOutbox(cctx, 20)
+			workspaces, err := r.repo.db.WorkspaceIDs(ctx)
 			if err != nil {
 				if ctx.Err() == nil {
-					log.Printf("[faq-sync] process outbox: %v", err)
+					log.Printf("[faq-sync] list workspaces: %v", err)
 				}
 				return
 			}
-			if n > 0 {
-				log.Printf("[faq-sync] synced %d pending vector task(s)", n)
+			for _, wsID := range workspaces {
+				cctx, cancel := context.WithTimeout(database.WithWorkspace(ctx, wsID), 30*time.Second)
+				n, err := r.ProcessOutbox(cctx, 20)
+				cancel()
+				if err != nil {
+					if ctx.Err() == nil {
+						log.Printf("[faq-sync] ws=%s process outbox: %v", wsID, err)
+					}
+					continue
+				}
+				if n > 0 {
+					log.Printf("[faq-sync] ws=%s synced %d pending vector task(s)", wsID, n)
+				}
 			}
 		}
 		for {
@@ -321,18 +330,27 @@ func (r *Retriever) StartFAQWorker(ctx context.Context, syncEvery, reconcileEver
 			case <-syncTicker.C:
 				runSync()
 			case <-reconcileCh:
-				cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-				rep, err := r.Reconcile(cctx)
-				cancel()
+				workspaces, err := r.repo.db.WorkspaceIDs(ctx)
 				if err != nil {
 					if ctx.Err() == nil {
-						log.Printf("[faq-sync] reconcile failed: %v", err)
+						log.Printf("[faq-sync] list workspaces: %v", err)
 					}
 					continue
 				}
-				if rep.Enqueued > 0 || rep.Removed > 0 {
-					log.Printf("[faq-sync] reconcile repaired drift: active=%d points=%d enqueued=%d removed=%d",
-						rep.ActiveFAQs, rep.Points, rep.Enqueued, rep.Removed)
+				for _, wsID := range workspaces {
+					cctx, cancel := context.WithTimeout(database.WithWorkspace(ctx, wsID), 2*time.Minute)
+					rep, err := r.Reconcile(cctx)
+					cancel()
+					if err != nil {
+						if ctx.Err() == nil {
+							log.Printf("[faq-sync] ws=%s reconcile failed: %v", wsID, err)
+						}
+						continue
+					}
+					if rep.Enqueued > 0 || rep.Removed > 0 {
+						log.Printf("[faq-sync] ws=%s reconcile repaired drift: active=%d points=%d enqueued=%d removed=%d",
+							wsID, rep.ActiveFAQs, rep.Points, rep.Enqueued, rep.Removed)
+					}
 				}
 				runSync()
 			}

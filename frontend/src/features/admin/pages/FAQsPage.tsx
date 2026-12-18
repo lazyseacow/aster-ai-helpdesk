@@ -32,6 +32,8 @@ interface FormState {
   keywords: string;
   similar: string;
   isActive: boolean;
+  sourceUrl: string;
+  validUntil: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -41,7 +43,17 @@ const EMPTY_FORM: FormState = {
   keywords: '',
   similar: '',
   isActive: true,
+  sourceUrl: '',
+  validUntil: '',
 };
+
+function toDateTimeLocal(value?: string | null): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function plainPreview(text: string): string {
   return (text || '')
@@ -141,11 +153,17 @@ export function FAQsPage() {
 
   const counts = useMemo(() => {
     const base: Record<string, number> = { all: faqs.length };
-    CATEGORY_LIST.forEach((c) => {
+    const options = Array.from(new Set([...CATEGORY_LIST, ...faqs.map((f) => f.category)]));
+    options.forEach((c) => {
       base[c] = faqs.filter((f) => f.category === c).length;
     });
     return base;
   }, [faqs]);
+
+  const categoryOptions = useMemo(
+    () => Array.from(new Set([...CATEGORY_LIST, ...faqs.map((f) => f.category), form.category])),
+    [faqs, form.category],
+  );
 
   const filtered = useMemo(() => {
     const kw = search.trim().toLowerCase();
@@ -177,6 +195,8 @@ export function FAQsPage() {
       keywords: (faq.keywords || []).join('，'),
       similar: (faq.similar_questions || []).join('\n'),
       isActive: faq.is_active,
+      sourceUrl: faq.source_url || '',
+      validUntil: toDateTimeLocal(faq.valid_until),
     });
     setFormError('');
     setModalOpen(true);
@@ -195,6 +215,8 @@ export function FAQsPage() {
       keywords: parseList(state.keywords),
       similar_questions: parseList(state.similar),
       is_active: state.isActive,
+      source_url: state.sourceUrl.trim(),
+      valid_until: state.validUntil ? new Date(state.validUntil).toISOString() : null,
     };
   }
 
@@ -236,10 +258,18 @@ export function FAQsPage() {
         keywords: faq.keywords || [],
         similar_questions: faq.similar_questions || [],
         is_active: !faq.is_active,
+        source_url: faq.source_url || '',
+        valid_until: faq.valid_until || null,
       };
       const res = await adminApi.updateFAQ(faq.id, input);
       setFaqs((list) => list.map((f) => (f.id === faq.id ? res.faq : f)));
-      toast.success(res.faq.is_active ? '已启用该 FAQ，参与语义检索' : '已停用该 FAQ，不再参与检索');
+      toast.success(
+        res.faq.is_expired
+          ? '该 FAQ 已启用，但有效期已过，仍不会参与检索'
+          : res.faq.is_active
+            ? '已启用该 FAQ，参与语义检索'
+            : '已停用该 FAQ，不再参与检索',
+      );
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : '更新状态失败');
     } finally {
@@ -309,8 +339,8 @@ export function FAQsPage() {
             >
               全部 <span className="font-num ml-0.5 opacity-70">{counts.all}</span>
             </button>
-            {CATEGORY_LIST.map((c) => {
-              const meta = CATEGORY_META[c];
+            {categoryOptions.map((c) => {
+              const meta = CATEGORY_META[c] || { color: '#6F837E', label: c };
               const active = category === c;
               return (
                 <button
@@ -398,11 +428,19 @@ export function FAQsPage() {
                         <CategoryBadge category={faq.category as Category} size="sm" />
                         <span
                           className={`chip px-2 py-0.5 text-[10px] ${
-                            faq.is_active ? 'bg-brand-50 text-brand-700' : 'bg-sand-100 text-ink-400'
+                            faq.is_expired
+                              ? 'bg-coral-50 text-coral-600'
+                              : faq.is_active
+                                ? 'bg-brand-50 text-brand-700'
+                                : 'bg-sand-100 text-ink-400'
                           }`}
                         >
-                          <span className={`h-1.5 w-1.5 rounded-full ${faq.is_active ? 'bg-brand-500' : 'bg-ink-300'}`} />
-                          {faq.is_active ? '已启用' : '已停用'}
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              faq.is_expired ? 'bg-coral-500' : faq.is_active ? 'bg-brand-500' : 'bg-ink-300'
+                            }`}
+                          />
+                          {faq.is_expired ? '已过期' : faq.is_active ? '已启用' : '已停用'}
                         </span>
                         <span className="font-mono text-[10px] font-semibold text-ink-300">
                           #{faq.id.replace(/-/g, '').slice(0, 6).toUpperCase()}
@@ -410,6 +448,21 @@ export function FAQsPage() {
                         <span className="text-[10px] font-medium text-ink-300">
                           更新于 {formatDateTime(faq.updated_at)}
                         </span>
+                        {faq.valid_until && (
+                          <span className={`text-[10px] font-medium ${faq.is_expired ? 'text-coral-500' : 'text-ink-300'}`}>
+                            有效期至 {formatDateTime(faq.valid_until)}
+                          </span>
+                        )}
+                        {faq.source_url && (
+                          <a
+                            href={faq.source_url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="text-[10px] font-semibold text-brand-600 hover:underline"
+                          >
+                            查看来源
+                          </a>
+                        )}
                       </div>
                       <button
                         onClick={() => openEdit(faq)}
@@ -446,7 +499,7 @@ export function FAQsPage() {
                     <div className="flex shrink-0 items-center gap-1.5">
                       <div className="mr-1 hidden items-center gap-2 sm:flex">
                         <span className="text-[10px] font-bold text-ink-400">
-                          {faq.is_active ? '检索中' : '已停用'}
+                          {faq.is_expired ? '已过期' : faq.is_active ? '检索中' : '已停用'}
                         </span>
                         <Toggle
                           checked={faq.is_active}
@@ -505,7 +558,7 @@ export function FAQsPage() {
             <input
               id="faq-question"
               className="input"
-              placeholder="例如：退款后多久能到账？"
+              placeholder="例如：如何申请某项服务？"
               value={form.question}
               onChange={(e) => setForm((f) => ({ ...f, question: e.target.value }))}
               maxLength={200}
@@ -523,9 +576,9 @@ export function FAQsPage() {
                 value={form.category}
                 onChange={(e) => setForm((f) => ({ ...f, category: e.target.value as Category }))}
               >
-                {CATEGORY_LIST.map((c) => (
+                {categoryOptions.map((c) => (
                   <option key={c} value={c}>
-                    {CATEGORY_META[c].label}
+                    {CATEGORY_META[c]?.label || c}
                   </option>
                 ))}
               </select>
@@ -537,7 +590,7 @@ export function FAQsPage() {
               <input
                 id="faq-keywords"
                 className="input"
-                placeholder="退款，到账时间，原路退回"
+                placeholder="申请，办理流程，服务时间"
                 value={form.keywords}
                 onChange={(e) => setForm((f) => ({ ...f, keywords: e.target.value }))}
               />
@@ -551,11 +604,43 @@ export function FAQsPage() {
             <textarea
               id="faq-similar"
               className="input min-h-[84px] resize-y leading-relaxed"
-              placeholder={'钱什么时候退回来？\n退款几天到账？'}
+              placeholder={'怎么申请？\n办理需要多久？'}
               value={form.similar}
               onChange={(e) => setForm((f) => ({ ...f, similar: e.target.value }))}
             />
           </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="label" htmlFor="faq-source-url">
+                知识来源 URL（可选）
+              </label>
+              <input
+                id="faq-source-url"
+                type="url"
+                className="input"
+                placeholder="https://example.com/policy/refund"
+                value={form.sourceUrl}
+                onChange={(e) => setForm((f) => ({ ...f, sourceUrl: e.target.value }))}
+                maxLength={500}
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="faq-valid-until">
+                有效期至（本地时间，留空长期有效）
+              </label>
+              <input
+                id="faq-valid-until"
+                type="datetime-local"
+                className="input"
+                value={form.validUntil}
+                onChange={(e) => setForm((f) => ({ ...f, validUntil: e.target.value }))}
+              />
+            </div>
+          </div>
+          <p className="-mt-1 text-[11px] leading-relaxed text-ink-400">
+            来源仅作审计记录，不会抓取网页内容。FAQ 到期后会立即从检索和检索评测候选中排除，需编辑延长有效期或清空有效期。
+          </p>
 
           <div>
             <label className="label" htmlFor="faq-answer">
@@ -564,7 +649,7 @@ export function FAQsPage() {
             <textarea
               id="faq-answer"
               className="input min-h-[168px] resize-y leading-relaxed"
-              placeholder={'支持 Markdown 子集：**加粗**、`行内代码`、无序/有序列表。\n\n例如：\n退款审核通过后，款项将在 **1–3 个工作日** 内原路退回。'}
+              placeholder={'支持 Markdown 子集：**加粗**、`行内代码`、无序/有序列表。\n\n例如：\n提交申请后，通常会在 **3 个工作日** 内收到处理结果。'}
               value={form.answer}
               onChange={(e) => setForm((f) => ({ ...f, answer: e.target.value }))}
               maxLength={4000}

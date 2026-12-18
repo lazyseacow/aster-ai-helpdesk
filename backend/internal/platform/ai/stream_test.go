@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseAnswerStreamFull(t *testing.T) {
-	raw := "```json\n{\"grounded\":true,\"need_human\":false,\"confidence\":0.88,\"cited_faq_ids\":[\"faq-1\",\"faq-2\"],\"answer\":\"微信退款 1–3 个工作日到账。\"}\n```"
+	raw := "```json\n{\"grounded\":true,\"need_human\":false,\"confidence\":0.88,\"cited_faq_ids\":[\"faq-1\",\"faq-2\"],\"answer\":\"已收到您的问题，将尽快处理。\"}\n```"
 	res := parseAnswerStream(raw)
 	if res.Grounded == nil || !*res.Grounded {
 		t.Fatalf("grounded not parsed: %+v", res)
@@ -17,8 +17,11 @@ func TestParseAnswerStreamFull(t *testing.T) {
 	if res.Confidence == nil || *res.Confidence != 0.88 {
 		t.Fatalf("confidence not parsed: %+v", res)
 	}
-	if !res.AnswerStarted || res.Answer != "微信退款 1–3 个工作日到账。" {
+	if !res.AnswerStarted || res.Answer != "已收到您的问题，将尽快处理。" {
 		t.Fatalf("answer = %q (started=%v)", res.Answer, res.AnswerStarted)
+	}
+	if !res.CitationsComplete || len(res.CitedFAQIDs) != 2 || res.CitedFAQIDs[0] != "faq-1" || res.CitedFAQIDs[1] != "faq-2" {
+		t.Fatalf("citations not parsed: complete=%v ids=%v", res.CitationsComplete, res.CitedFAQIDs)
 	}
 }
 
@@ -37,6 +40,9 @@ func TestParseAnswerStreamIncrementalAndEscapes(t *testing.T) {
 		// answer has started they must already be known.
 		if res.AnswerStarted && (res.Grounded == nil || res.NeedHuman == nil || res.Confidence == nil) {
 			t.Fatalf("decision fields missing when answer started at cut %d", i)
+		}
+		if res.AnswerStarted && (!res.CitationsComplete || len(res.CitedFAQIDs) != 1) {
+			t.Fatalf("citation decision missing when answer started at cut %d: %+v", i, res)
 		}
 	}
 	if prev != want {
@@ -70,5 +76,8 @@ func TestParseAnswerStreamSkipsNestedValues(t *testing.T) {
 	}
 	if res.Answer != "ok" {
 		t.Fatalf("answer = %q", res.Answer)
+	}
+	if !res.CitationsComplete || len(res.CitedFAQIDs) != 2 || res.CitedFAQIDs[0] != "faq-1]" {
+		t.Fatalf("quoted citation not parsed: %+v", res)
 	}
 }

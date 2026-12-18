@@ -1,0 +1,33 @@
+name: Feature request / 需求建议
+description: 提议与生产可靠性、租户隔离、知识治理或服务协作相关的改进
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与问题
+      description: 谁遇到什么问题？当前如何绕过？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望行为与验收标准
+      description: 请尽量写出可验证的结果、边界与失败场景。
+    validations:
+      required: true
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 所属方向
+      options:
+        - 多租户/工作区隔离
+        - 文档/网页知识源与 chunk 引用
+        - 数据生命周期自动化
+        - 可观测性深化
+        - 渠道、人工 SLA 与发布工程
+        - 其他
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案 / 不做会怎样

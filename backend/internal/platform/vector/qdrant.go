@@ -170,7 +170,7 @@ type PointMeta struct {
 
 // ListPoints pages through every point in the collection (id + payload only)
 // so reconciliation can compare the vector index against PostgreSQL.
-func (c *Client) ListPoints(ctx context.Context) ([]PointMeta, error) {
+func (c *Client) ListPoints(ctx context.Context, workspaceID string) ([]PointMeta, error) {
 	const pageSize = 256
 	out := make([]PointMeta, 0, 64)
 	var offset any
@@ -179,6 +179,13 @@ func (c *Client) ListPoints(ctx context.Context) ([]PointMeta, error) {
 			"limit":        pageSize,
 			"with_payload": true,
 			"with_vector":  false,
+		}
+		if workspaceID != "" {
+			body["filter"] = map[string]any{
+				"must": []map[string]any{
+					{"key": "workspace_id", "match": map[string]any{"value": workspaceID}},
+				},
+			}
 		}
 		if offset != nil {
 			body["offset"] = offset
@@ -216,15 +223,19 @@ func (c *Client) ListPoints(ctx context.Context) ([]PointMeta, error) {
 	return out, nil
 }
 
-func (c *Client) Search(ctx context.Context, vec []float32, limit int) ([]SearchHit, error) {
+func (c *Client) Search(ctx context.Context, vec []float32, limit int, workspaceID string) ([]SearchHit, error) {
+	must := []map[string]any{
+		{"key": "is_active", "match": map[string]any{"value": true}},
+	}
+	if workspaceID != "" {
+		must = append(must, map[string]any{"key": "workspace_id", "match": map[string]any{"value": workspaceID}})
+	}
 	body := map[string]any{
 		"vector":       vec,
 		"limit":        limit,
 		"with_payload": true,
 		"filter": map[string]any{
-			"must": []map[string]any{
-				{"key": "is_active", "match": map[string]any{"value": true}},
-			},
+			"must": must,
 		},
 	}
 	var out struct {

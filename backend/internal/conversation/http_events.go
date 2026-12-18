@@ -1,14 +1,16 @@
 package conversation
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
-	"aster-support/internal/identity"
-	"aster-support/internal/platform/httpx"
-	"aster-support/internal/platform/realtime"
+	"aster-ai-helpdesk/internal/identity"
+	"aster-ai-helpdesk/internal/platform/database"
+	"aster-ai-helpdesk/internal/platform/httpx"
+	"aster-ai-helpdesk/internal/platform/realtime"
 )
 
 const sseHeartbeatInterval = 15 * time.Second
@@ -38,7 +40,7 @@ func (s *Handler) HandleConversationEvents(w http.ResponseWriter, r *http.Reques
 // handleAdminEvents streams queue updates to the admin console so new handoffs
 // and customer messages appear without waiting for the next poll tick.
 func (s *Handler) HandleAdminEvents(w http.ResponseWriter, r *http.Request) {
-	s.serveEventStream(w, r, realtime.TopicAdmin)
+	s.serveEventStream(w, r, realtime.AdminTopic(database.WorkspaceID(r.Context())))
 }
 
 func (s *Handler) serveEventStream(w http.ResponseWriter, r *http.Request, topics ...string) {
@@ -117,9 +119,9 @@ func (s *Handler) publishConv(convID string, ev realtime.Event) {
 }
 
 // publishAdminTickets tells the admin console that the handoff queue changed.
-func (s *Handler) publishAdminTickets(convID string) {
+func (s *Handler) publishAdminTickets(ctx context.Context, convID string) {
 	if s.hub == nil {
 		return
 	}
-	s.hub.Publish(realtime.TopicAdmin, realtime.Event{Type: realtime.EventTickets, ConversationID: convID})
+	s.hub.Publish(realtime.AdminTopic(database.WorkspaceID(ctx)), realtime.Event{Type: realtime.EventTickets, ConversationID: convID})
 }

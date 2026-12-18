@@ -33,7 +33,7 @@ type TabKey = 'waiting' | 'active' | 'resolved' | 'all';
 
 const QUICK_REPLIES = [
   '您好，已收到您的问题，正在为您核实处理，请稍候。',
-  '麻烦您提供一下订单号或注册手机号，方便我为您进一步查询。',
+  '为了进一步核实，请补充与问题相关的必要信息，无需提供密码、验证码等敏感凭据。',
   '问题已为您处理完成，感谢您的耐心等待，欢迎为本次服务评分。',
 ];
 
@@ -394,6 +394,15 @@ export function HandoffsPage() {
                           {t.status === 'resolved' && (
                             <span className="chip bg-sand-100 px-2 py-0.5 text-[10px] text-ink-400">已结束</span>
                           )}
+                          {t.team_name && (
+                            <span className="chip bg-sand-100 px-2 py-0.5 text-[10px] text-ink-500">{t.team_name}</span>
+                          )}
+                          {t.first_response_breached && (
+                            <span className="chip bg-coral-50 px-2 py-0.5 text-[10px] text-coral-600">首响逾期</span>
+                          )}
+                          {!t.first_response_breached && t.resolution_breached && (
+                            <span className="chip bg-coral-50 px-2 py-0.5 text-[10px] text-coral-600">解决逾期</span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -517,7 +526,7 @@ export function HandoffsPage() {
                         className="max-w-full truncate rounded-lg border border-sand-200 bg-sand-50 px-2.5 py-1 text-[11px] font-semibold text-ink-500 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
                         title={q}
                       >
-                        {i === 0 ? '核实中' : i === 1 ? '索要订单号' : '处理完成'}
+                        {i === 0 ? '核实中' : i === 1 ? '补充信息' : '处理完成'}
                       </button>
                     ))}
                   </div>

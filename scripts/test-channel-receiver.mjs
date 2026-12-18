@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// Tiny local-only HTTP receiver used by the channel reply E2E. It records the
+// last callbacks in memory; never deploy this as an internet-facing service.
+import http from 'node:http';
+
+const received = [];
+const port = Number(process.env.RECEIVER_PORT || 18090);
+http
+  .createServer((req, res) => {
+    if (req.method === 'GET' && req.url === '/received') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ items: received }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/hook') {
+      let raw = '';
+      req.on('data', (chunk) => {
+        raw += chunk;
+        if (raw.length > 1_000_000) req.destroy();
+      });
+      req.on('end', () => {
+        let body = null;
+        try { body = JSON.parse(raw); } catch { body = raw; }
+        received.push({
+          timestamp: req.headers['x-aster-timestamp'] || '',
+          signature: req.headers['x-aster-signature'] || '',
+          event: req.headers['x-aster-event'] || '',
+          raw,
+          body,
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"ok":true}');
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  })
+  .listen(port, '0.0.0.0', () => process.stdout.write(`receiver listening on ${port}\n`));
