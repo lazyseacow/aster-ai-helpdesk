@@ -11,7 +11,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X aster-ai-helpdesk/internal/platform/buildinfo.Version=${VERSION} -X aster-ai-helpdesk/internal/platform/buildinfo.Commit=${COMMIT} -X aster-ai-helpdesk/internal/platform/buildinfo.BuildDate=${BUILD_DATE}" -o /out/aster-server ./cmd/server \
     && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aster-retention ./cmd/retention
 
-FROM alpine:3.21
+FROM alpine:3.24
 RUN apk add --no-cache ca-certificates tzdata wget \
     && addgroup -S app && adduser -S -G app -u 10001 app
 COPY --from=build /out/aster-server /usr/local/bin/aster-server
