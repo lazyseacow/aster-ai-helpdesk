@@ -111,7 +111,7 @@ export interface WebhookDelivery {
 export interface ChannelIntegration {
   id: string;
   name: string;
-  channel_type: 'email' | 'im' | 'webhook';
+  channel_type: 'email' | 'im' | 'webhook' | 'dingtalk' | 'feishu' | 'wecom';
   reply_url?: string;
   is_active: boolean;
   created_at: string;

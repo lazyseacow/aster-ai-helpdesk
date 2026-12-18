@@ -43,15 +43,15 @@ func newChannelSecret() (string, error) {
 	return "chsec_" + hex.EncodeToString(b[:]), nil
 }
 
-func (s *Repository) CreateChannel(ctx context.Context, name, channelType, replyURL, createdBy string) (ChannelIntegration, string, error) {
+func (s *Repository) CreateChannel(ctx context.Context, name, channelType, replyURL, providerSecret, createdBy string) (ChannelIntegration, string, error) {
 	secret, err := newChannelSecret()
 	if err != nil {
 		return ChannelIntegration{}, "", err
 	}
 	c, err := scanChannel(s.db.Pool(ctx).QueryRow(ctx, `
-		INSERT INTO channel_integrations (name, channel_type, reply_url, secret, created_by)
-		VALUES ($1, $2, $3, $4, NULLIF($5, '')::uuid)
-		RETURNING `+channelCols, name, channelType, replyURL, secret, createdBy))
+		INSERT INTO channel_integrations (name, channel_type, reply_url, provider_secret, secret, created_by)
+		VALUES ($1, $2, $3, $4, $5, NULLIF($6, '')::uuid)
+		RETURNING `+channelCols, name, channelType, replyURL, providerSecret, secret, createdBy))
 	if err != nil {
 		return ChannelIntegration{}, "", err
 	}

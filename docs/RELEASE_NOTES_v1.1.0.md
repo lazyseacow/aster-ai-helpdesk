@@ -59,6 +59,7 @@ curl -fsS http://127.0.0.1:18088/api/version
 - 迁移 010/011：团队/成员/默认 SLA（首响 60 分钟/解决 240 分钟，新工作区自动种默认策略）；工单团队/个人分配、动态首响/解决逾期。
 - 入站渠道：管理员创建 `email/im/webhook` 绑定，一次返回密钥；`POST /api/channels/inbound/{id}` 时间戳+HMAC 校验、外部消息 ID 幂等、外部发件人/会话映射、入站即建人工工单并按默认 SLA 计时。
 - 出站回复：渠道可选 `reply_url`；人工回复与消息同事务写入 `channel_outbox`，worker 2 秒轮询签名 POST `channel.reply` 到网关，2xx 标记 sent，失败 10s×attempt 退避最多 5 次；默认拒绝私网/回环回调。
+- 企业 IM 机器人：渠道类型支持 `dingtalk` / `feishu` / `wecom`，按官方群机器人 Webhook 文本协议发送人工回复；钉钉毫秒 timestamp 加签、飞书 timestamp/sign 加签、企微无签名；可填 `provider_secret`（列表不回显）。仅文本消息；provider 原生入站回调未实现。
 - `sla.breached` Webhook：worker 每 5 秒扫描，每工单/阶段至多入队一次；入队失败回退标记重试。
 - 发布工程：`VERSION=1.1.0`、`/api/version`、镜像 build args、Go 覆盖率门禁（≥20%）、PR/Issue 模板、tag 触发 GitHub Release workflow。
 
@@ -73,11 +74,12 @@ curl -fsS http://127.0.0.1:18088/api/version
 | 入站渠道 E2E | 14 项通过（含入站事件计数指标） |
 | SLA 通知 E2E | 10 项通过（含通知计数与逾期 gauge） |
 | 渠道回复回调 E2E | 8 项通过（签名回调、内容/外部 ID、去重） |
+| 企业 IM 机器人 E2E | 10 项通过（钉钉/飞书/企微文本体与加签） |
 | Go build / vet / test | 通过，89 个顶层测试函数 |
-| Go 覆盖率门禁 | 20.8%（阈值 20%） |
+| Go 覆盖率门禁 | 20.6%（阈值 20%） |
 | 前端 test / build | 15 tests 通过；`tsc --noEmit && vite build` 通过 |
 | 迁移 | 001→011 在现有数据卷应用成功 |
-| 备份恢复 | 30 张表行数一致，合计 2313 行，`schema_migrations=12` |
+| 备份恢复 | 30 张表行数一致，合计 2358 行，`schema_migrations=13` |
 
 ## 回滚
 

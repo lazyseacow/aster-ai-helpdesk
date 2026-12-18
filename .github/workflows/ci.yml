@@ -130,6 +130,8 @@ jobs:
         run: node scripts/e2e-sla-notify.mjs http://127.0.0.1:18088
       - name: Channel outbound reply callback E2E
         run: node scripts/e2e-channel-reply.mjs http://127.0.0.1:18088
+      - name: DingTalk / Feishu / WeCom bot adapter E2E
+        run: node scripts/e2e-im-providers.mjs http://127.0.0.1:18088
       - name: PostgreSQL backup and restore drill
         run: node scripts/verify-backup-restore.mjs
       - name: Validate Prometheus alert rules

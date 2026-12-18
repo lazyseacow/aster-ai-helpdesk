@@ -13,7 +13,7 @@
 - **数据生命周期**：异步账号导出任务、24 小时产物与 10 分钟下载令牌；法律保留（会话/审计）；`aster-retention` dry-run/分批清理 CLI；保留期与外部副本删除流程文档。
 - **可观测性**：持久化消息用量/成本/阶段耗时、usage API/页面、真实 p95 直方图、队列积压 gauge、Prometheus 规则、Alertmanager 通知演练。
 - **人工协作与 SLA**：团队/成员、工单团队/个人分配、默认 SLA 首响/解决时限、动态逾期标记、`sla.breached` Webhook 通知与每阶段去重。
-- **外部渠道入站与回复**：`email` / `im` / `webhook` 网关签名入站、±5 分钟时间戳窗口、HMAC 校验、外部消息 ID 幂等、外部发件人/会话映射、入站即进入人工队列；可选 `reply_url` 将人工回复经持久化 outbox 异步签名回调网关（退避重试、去重）。
+- **外部渠道入站与回复**：`email` / `im` / `webhook` 网关签名入站、±5 分钟时间戳窗口、HMAC 校验、外部消息 ID 幂等、外部发件人/会话映射、入站即进入人工队列；可选 `reply_url` 将人工回复经持久化 outbox 异步签名回调网关（退避重试、去重）；`dingtalk` / `feishu` / `wecom` 官方群机器人 Webhook 文本发送与钉钉/飞书加签。
 - **发布工程**：`VERSION`、`/api/version` 构建信息、Docker build args、Go 覆盖率门禁（≥20%）、PR/Issue 模板、tag 发布 workflow、`docs/RELEASE_NOTES_v1.1.0.md`。
 
 ### Changed

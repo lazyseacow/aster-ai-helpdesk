@@ -13,15 +13,15 @@
 
 ## 迁移与备份
 
-- `schema_migrations` 顺序 001→012（含 007 多工作区/RLS、008 `aster_app`、009 生命周期、010 团队/SLA、011 入站渠道、012 回复回调 outbox）。
-- `node scripts/verify-backup-restore.mjs`：最近一次为 **30 张表行数一致，合计 2313 行，`schema_migrations=12`**；scratch database 自动清理。
+- `schema_migrations` 顺序 001→013（含 007 多工作区/RLS、008 `aster_app`、009 生命周期、010 团队/SLA、011 入站渠道、012 回复回调 outbox、013 企业 IM 机器人类型）。
+- `node scripts/verify-backup-restore.mjs`：最近一次为 **30 张表行数一致，合计 2358 行，`schema_migrations=13`**；scratch database 自动清理。
 
 ## 自动化测试（最近实际运行）
 
 | 命令 | 结果 |
 | --- | --- |
 | `go build ./...` / `go vet ./...` / `go test ./...` | 通过；89 个顶层测试函数 |
-| `node scripts/check-go-coverage.mjs 20` | **20.8%**，阈值 20% 通过 |
+| `node scripts/check-go-coverage.mjs 20` | **20.6%**，阈值 20% 通过 |
 | `npm --prefix frontend test -- --run` | 15 tests 通过（新增 workspace slug 工具单测） |
 | `node scripts/e2e-api.mjs` | 41 项通过（真实模型） |
 | `node scripts/e2e-extended.mjs` | 92 项通过（真实模型） |
@@ -30,6 +30,7 @@
 | `node scripts/e2e-channel-inbound.mjs` | 14 项通过（含事件计数指标） |
 | `node scripts/e2e-sla-notify.mjs` | 10 项通过（含通知计数/逾期 gauge） |
 | `node scripts/e2e-channel-reply.mjs` | 8 项通过（本地 receiver 容器，真实 HTTP 签名回调） |
+| `node scripts/e2e-im-providers.mjs` | 10 项通过（本地模拟钉钉/飞书/企微机器人 Webhook 与加签） |
 
 说明：各 E2E 在不同时间点运行，后一轮改动后只回归核心/相关子集；最后 4 个新增 E2E 均在最新迁移 011 之后运行。RAG 固定集最近一次在本会话第 4 轮记录（检索/意图/动作/引用 1.0，答案/引用支撑 0.9，已知固定词断言误报）；本版本未重新运行 RAG 固定集。前端页面通过构建/类型检查、workspace 工具单测与接口 E2E，未做浏览器自动化；工作区 slug 表单/记忆逻辑见 `frontend/src/features/auth/workspace.ts`，渠道管理位于 IntegrationsPage，团队/SLA 管理位于 TeamPage。
 

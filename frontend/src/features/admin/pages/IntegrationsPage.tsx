@@ -37,8 +37,9 @@ export function IntegrationsPage() {
   const [widgetOrigins, setWidgetOrigins] = useState('');
   const [widgetGreeting, setWidgetGreeting] = useState('您好，请问有什么可以帮您？');
   const [channelName, setChannelName] = useState('');
-  const [channelType, setChannelType] = useState<'email' | 'im' | 'webhook'>('email');
+  const [channelType, setChannelType] = useState<'email' | 'im' | 'webhook' | 'dingtalk' | 'feishu' | 'wecom'>('email');
   const [channelReplyUrl, setChannelReplyUrl] = useState('');
+  const [providerSecret, setProviderSecret] = useState('');
   const [newChannel, setNewChannel] = useState<{ secret: string; inbound_url: string } | null>(null);
   const [busy, setBusy] = useState('');
 
@@ -142,10 +143,11 @@ export function IntegrationsPage() {
     }
     setBusy('channel');
     try {
-      const created = await adminApi.createChannel({ name: channelName, channel_type: channelType, reply_url: channelReplyUrl.trim() });
+      const created = await adminApi.createChannel({ name: channelName, channel_type: channelType, reply_url: channelReplyUrl.trim(), provider_secret: providerSecret.trim() });
       setNewChannel({ secret: created.secret, inbound_url: created.inbound_url });
       setChannelName('');
       setChannelReplyUrl('');
+      setProviderSecret('');
       toast.success('入站渠道已创建，签名密钥只显示这一次');
       await load();
     } catch (err) {
@@ -284,18 +286,24 @@ export function IntegrationsPage() {
       <SectionCard title={<span className="inline-flex items-center gap-2"><Inbox className="h-4 w-4" />邮件 / 企业 IM 入站渠道</span>}>
         <div className="flex flex-col gap-2 rounded-xl border border-sand-200 bg-sand-50 p-3 md:flex-row md:items-center">
           <input className="input py-2 md:flex-1" placeholder="例如：客服邮箱网关" aria-label="入站渠道名称" value={channelName} onChange={(e) => setChannelName(e.target.value)} />
-          <select className="input w-full py-2 md:w-[150px]" aria-label="渠道类型" value={channelType} onChange={(e) => setChannelType(e.target.value as 'email' | 'im' | 'webhook')}>
+          <select className="input w-full py-2 md:w-[150px]" aria-label="渠道类型" value={channelType} onChange={(e) => setChannelType(e.target.value as 'email' | 'im' | 'webhook' | 'dingtalk' | 'feishu' | 'wecom')}>
             <option value="email">邮件 Email</option>
             <option value="im">企业 IM</option>
+            <option value="dingtalk">钉钉机器人</option>
+            <option value="feishu">飞书机器人</option>
+            <option value="wecom">企业微信机器人</option>
             <option value="webhook">Webhook 网关</option>
           </select>
           <input className="input py-2 font-mono text-[11.5px] md:w-[260px]" placeholder="回复回调 URL（可选）" aria-label="回复回调地址" value={channelReplyUrl} onChange={(e) => setChannelReplyUrl(e.target.value)} />
+          {(channelType === 'dingtalk' || channelType === 'feishu') && (
+            <input className="input py-2 md:w-[210px]" type="password" autoComplete="off" placeholder="机器人签名 Secret（可选）" aria-label="机器人签名密钥" value={providerSecret} onChange={(e) => setProviderSecret(e.target.value)} />
+          )}
           <button type="button" className="btn-primary btn-sm" onClick={handleCreateChannel} disabled={busy === 'channel'}>
             <Plus className="h-3.5 w-3.5" />{busy === 'channel' ? '创建中…' : '创建渠道'}
           </button>
         </div>
         <p className="mt-2 text-[10.5px] leading-relaxed text-ink-400">
-          外部邮件/IM 网关向入站地址 POST 签名 JSON；同一外部消息 ID 重放不会重复建消息/工单，外部线程映射到内部会话后直接进入人工队列并按默认 SLA 计时。填写回复回调 URL 后，人工回复会以同样的签名头 POST 给网关（默认拒绝内网/回环目标，5 次失败后停止重试）。当前不直接连接 SMTP/飞书/企微 SDK。
+          外部邮件/IM 网关向入站地址 POST 签名 JSON；同一外部消息 ID 重放不会重复建消息/工单，外部线程映射到内部会话后直接进入人工队列并按默认 SLA 计时。填写回复回调 URL 后，人工回复会以同样签名头 POST 给通用网关；选择钉钉/飞书/企微机器人时，`reply_url` 填官方群机器人 Webhook URL，系统按对应官方文本协议与加签规则发送（钉钉/飞书可选填机器人签名 Secret）。默认拒绝内网/回环目标，5 次失败后停止重试。
         </p>
         {newChannel && (
           <div className="mt-3 space-y-2 rounded-xl border border-brand-200 bg-brand-50 p-3">

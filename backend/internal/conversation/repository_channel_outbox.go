@@ -8,8 +8,10 @@ import (
 type channelOutbound struct {
 	ID                     string
 	ChannelID              string
+	ChannelType            string
 	ReplyURL               string
 	Secret                 string
+	ProviderSecret         string
 	ConversationID         string
 	MessageID              string
 	ExternalConversationID string
@@ -33,7 +35,7 @@ func (s *Repository) ClaimChannelOutbox(ctx context.Context, limit int) ([]chann
 		UPDATE channel_outbox o SET status = 'processing', updated_at = now()
 		FROM candidate c, channel_integrations ci
 		WHERE o.id = c.id AND ci.id = o.channel_id
-		RETURNING o.id::text, o.channel_id::text, ci.reply_url, ci.secret, o.conversation_id::text,
+		RETURNING o.id::text, o.channel_id::text, ci.channel_type, ci.reply_url, ci.secret, ci.provider_secret, o.conversation_id::text,
 		          COALESCE(o.message_id::text, ''), o.external_conversation_id, o.external_user_id, o.content, o.attempts`, limit)
 	if err != nil {
 		return nil, err
@@ -42,7 +44,7 @@ func (s *Repository) ClaimChannelOutbox(ctx context.Context, limit int) ([]chann
 	out := make([]channelOutbound, 0, limit)
 	for rows.Next() {
 		var o channelOutbound
-		if err := rows.Scan(&o.ID, &o.ChannelID, &o.ReplyURL, &o.Secret, &o.ConversationID, &o.MessageID,
+		if err := rows.Scan(&o.ID, &o.ChannelID, &o.ChannelType, &o.ReplyURL, &o.Secret, &o.ProviderSecret, &o.ConversationID, &o.MessageID,
 			&o.ExternalConversationID, &o.ExternalUserID, &o.Content, &o.Attempts); err != nil {
 			return nil, err
 		}

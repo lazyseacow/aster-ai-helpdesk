@@ -21,9 +21,10 @@ import (
 )
 
 type channelInput struct {
-	Name        string `json:"name"`
-	ChannelType string `json:"channel_type"`
-	ReplyURL    string `json:"reply_url"`
+	Name           string `json:"name"`
+	ChannelType    string `json:"channel_type"`
+	ReplyURL       string `json:"reply_url"`
+	ProviderSecret string `json:"provider_secret"`
 }
 
 func (s *Handler) HandleAdminListChannels(w http.ResponseWriter, r *http.Request) {
@@ -47,12 +48,22 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 	in.Name = strings.TrimSpace(in.Name)
 	in.ChannelType = strings.ToLower(strings.TrimSpace(in.ChannelType))
 	in.ReplyURL = strings.TrimSpace(in.ReplyURL)
+	in.ProviderSecret = strings.TrimSpace(in.ProviderSecret)
 	if n := utf8.RuneCountInString(in.Name); n < 1 || n > 80 {
 		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "渠道名称长度需为 1–80 个字符")
 		return
 	}
-	if in.ChannelType != "email" && in.ChannelType != "im" && in.ChannelType != "webhook" {
-		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "channel_type 需为 email、im 或 webhook")
+	providerType := in.ChannelType == "dingtalk" || in.ChannelType == "feishu" || in.ChannelType == "wecom"
+	if in.ChannelType != "email" && in.ChannelType != "im" && in.ChannelType != "webhook" && !providerType {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "channel_type 需为 email、im、webhook、dingtalk、feishu 或 wecom")
+		return
+	}
+	if providerType && in.ReplyURL == "" {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "钉钉/飞书/企微渠道需填写机器人 Webhook URL（reply_url）")
+		return
+	}
+	if len(in.ProviderSecret) > 500 {
+		httpx.WriteError(w, http.StatusBadRequest, "validation_error", "provider_secret 过长")
 		return
 	}
 	if in.ReplyURL != "" {
@@ -61,7 +72,7 @@ func (s *Handler) HandleAdminCreateChannel(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	channel, secret, err := s.store.CreateChannel(r.Context(), in.Name, in.ChannelType, in.ReplyURL, identity.CurrentUser(r).ID)
+	channel, secret, err := s.store.CreateChannel(r.Context(), in.Name, in.ChannelType, in.ReplyURL, in.ProviderSecret, identity.CurrentUser(r).ID)
 	if err != nil {
 		httpx.WriteServiceError(w, err)
 		return

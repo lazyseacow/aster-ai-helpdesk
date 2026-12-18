@@ -12,7 +12,7 @@ http
       res.end(JSON.stringify({ items: received }));
       return;
     }
-    if (req.method === 'POST' && req.url === '/hook') {
+    if (req.method === 'POST') {
       let raw = '';
       req.on('data', (chunk) => {
         raw += chunk;
@@ -22,14 +22,22 @@ http
         let body = null;
         try { body = JSON.parse(raw); } catch { body = raw; }
         received.push({
+          path: (req.url || '').split('?')[0],
+          url: req.url || '',
           timestamp: req.headers['x-aster-timestamp'] || '',
           signature: req.headers['x-aster-signature'] || '',
           event: req.headers['x-aster-event'] || '',
           raw,
           body,
         });
+        const path = (req.url || '').split('?')[0];
+        const reply = path === '/dingtalk' || path === '/wecom'
+          ? '{"errcode":0,"errmsg":"ok"}'
+          : path === '/feishu'
+            ? '{"code":0,"msg":"success","data":{}}'
+            : '{"ok":true}';
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{"ok":true}');
+        res.end(reply);
       });
       return;
     }

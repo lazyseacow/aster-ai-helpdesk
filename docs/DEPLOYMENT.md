@@ -353,6 +353,7 @@ docker compose ps && curl -fsS http://127.0.0.1:8088/api/health
 - `010_teams_sla.sql` 新增团队/成员/默认 SLA 表、工作区创建时自动种默认 SLA（首响 60 分钟/解决 240 分钟）、工单的团队/SLA 截止时间字段并为已有工单回填；全部新表 RLS 与 `aster_app` 授权。
 - `011_inbound_channels.sql` 新增渠道绑定、外部身份/会话/消息映射表（含 RLS 与 `aster_app` 授权）；外部网关通过签名入站端点投递邮件/IM 消息。
 - `012_channel_outbound.sql` 为渠道增加可选 `reply_url` 与 `channel_outbox`（RLS）；人工回复异步签名回调网关，最多 5 次重试。`CHANNEL_REPLY_ALLOW_PRIVATE_ADDRESSES` 生产必须 false，`CHANNEL_OUTBOX_POLL_INTERVAL_SECONDS` 默认 2。
+- `013_im_providers.sql` 扩展渠道类型 `dingtalk/feishu/wecom` 并增加 `provider_secret`（机器人加签 Secret）；出站按官方群机器人文本 Webhook 协议发送。入站仍走通用签名网关；provider 原生带加密的回调需额外网关/后续适配。
 - `SLA_POLL_INTERVAL_SECONDS`（默认 5）控制 SLA 逾期扫描；订阅 `sla.breached` Webhook 后可在 `/api/admin/webhook-deliveries` 验证。SLA 通知只入队 Webhook，不直接发邮件/IM。
 - 托管 PostgreSQL 若不允许迁移账号执行 `CREATE ROLE`/`SET ROLE`，需由 DBA 预先创建 NOLOGIN 的 `aster_app`，按 `008_workspace_app_role.sql` 授予 public schema 的 DML/序列权限与默认权限，并确保应用连接账号可 `SET ROLE aster_app`；缺少该角色或仍用 superuser 执行应用查询会绕过 RLS，隔离不成立。
 - 回滚：`git checkout <上一个稳定 tag>` 后 `docker compose up -d --build`；若新版本包含不可逆数据变更，使用升级前的备份恢复；
@@ -437,13 +438,15 @@ node --env-file=.env scripts/e2e-channel-inbound.mjs http://127.0.0.1:18088
 node --env-file=.env scripts/e2e-sla-notify.mjs http://127.0.0.1:18088
 # 渠道人工回复签名回调验收（8 项；会临时启动本地 receiver 容器，需 API 临时允许私网回调）
 node --env-file=.env scripts/e2e-channel-reply.mjs http://127.0.0.1:18088
+# 钉钉/飞书/企微机器人协议验收（10 项；本地模拟官方 Webhook，需临时允许私网回调）
+node --env-file=.env scripts/e2e-im-providers.mjs http://127.0.0.1:18088
 # RAG 固定回归集（演示引擎与真实模型均适用；使用一次性测试环境）
 node --env-file=.env scripts/eval-rag.mjs http://127.0.0.1:18088 \
   --dataset evals/golden/general-support.json --seed-fixtures \
   --min-action-accuracy 0.9 --min-answer-correctness 0.9 --min-citation-validity 1
 # 备份恢复演练（临时库自动清理，不写磁盘 dump）
 node scripts/verify-backup-restore.mjs
-# 期望输出：核心 41 项、扩展 92 项、工作区隔离 16 项、保留期 12 项、入站渠道 14 项、SLA 通知 10 项、渠道回复 8 项失败 0 项，RAG 门禁通过，备份恢复表行数一致
+# 期望输出：核心 41 项、扩展 92 项、工作区隔离 16 项、保留期 12 项、入站渠道 14 项、SLA 通知 10 项、渠道回复 8 项、企业 IM 机器人 10 项失败 0 项，RAG 门禁通过，备份恢复表行数一致
 ```
 
 验收脚本需要 `ADMIN_EMAIL` / `ADMIN_PASSWORD`（上面的 `--env-file=.env` 会读取 `.env`），不再内置演示管理员凭据。
